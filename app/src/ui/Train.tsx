@@ -331,8 +331,11 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     calcResult.current = r;
     setFen(fenOf(g));
     if (r.lastMove) setLastMove(chessgroundMove(r.lastMove) as Key[]);
-    if (r.outcome === 'wrong') return void finish(false);
-    if (r.outcome === 'solved') return void finish(true);
+    // o jogo já avançou: sai do rascunho antes de gravar (se a gravação falhar, o "Tentar de novo" não reaplica a linha)
+    if (r.outcome === 'wrong' || r.outcome === 'solved') {
+      setStage('play');
+      return void finish(r.outcome === 'solved');
+    }
     setCalcNote(
       r.miss
         ? `Seus lances estavam certos, mas a defesa foi outra: você esperava ${r.miss.predicted}, e o adversário jogou ${r.miss.actual}. Continue daqui.`
