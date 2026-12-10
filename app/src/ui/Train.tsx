@@ -235,6 +235,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   const calcResult = useRef<CalcResult | null>(null);
   const [calcNote, setCalcNote] = useState<string | null>(null);
   const [result, setResult] = useState<boolean | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const lastSuccess = useRef(false);
   const [promo, setPromo] = useState<{ from: Key; to: Key } | null>(null);
   const [fen, setFen] = useState(fenOf(game.current));
   const [lastMove, setLastMove] = useState<Key[] | undefined>(chessgroundMove(game.current.solution[0]) as Key[]);
@@ -253,9 +255,13 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     const onKey = (e: KeyboardEvent) => {
       // tecla segurada não repete a ação, e um Enter duplo em "Próximo" não pula o cálculo do puzzle seguinte
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || busy.current || performance.now() - mountedAt.current < 400) return;
-      // com o foco num botão/link/campo, Enter e Espaço ficam com ele
-      const t = e.target as HTMLElement | null;
-      if (t && t !== document.body && t.closest('input, textarea, select, button, a, [contenteditable]')) return;
+      // campos de texto ficam com todas as teclas; botão/link focado pelo teclado (Tab) fica com Enter/Espaço.
+      // Foco deixado por um clique de mouse (ex.: "Desfazer") não conta: o tabuleiro não tira o foco dele.
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      if (t?.closest('input, textarea, select, [contenteditable]')) return;
+      if ((e.key === 'Enter' || e.key === ' ') && t?.closest('button, a') && t.matches(':focus-visible')) return;
+      // Enter com o rascunho vazio não pula o cálculo (só o clique no botão faz isso)
+      if (e.key === 'Enter' && stage === 'calc' && !calcLineLen.current) return;
       const click = (sel: string) => (document.querySelector(sel) as HTMLButtonElement | null)?.click();
       if (e.key === 'Enter') click('.train [data-primary]:not([disabled])');
       else if (stage === 'diagnose' && /^[1-4]$/.test(e.key)) click(`.train [data-diag="${e.key}"]`);
@@ -266,12 +272,20 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, [stage]);
+  const calcLineLen = useRef(0);
+  calcLineLen.current = calcLine.length;
 
   const finish = async (success: boolean) => {
     if (busy.current || result !== null) return;
     busy.current = true;
     try {
       await record(success);
+      setSaveError(null);
+    } catch (err) {
+      // falha ao gravar (IndexedDB): permite tentar de novo em vez de travar o puzzle
+      setResult(null);
+      lastSuccess.current = success;
+      setSaveError((err as Error).message || 'erro desconhecido');
     } finally {
       busy.current = false;
     }
@@ -376,7 +390,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
         animation: { enabled: true, duration: 150 },
       };
     }
-    const playable = stage === 'play' && g.pos.turn === g.player && !promo;
+    const playable = stage === 'play' && g.pos.turn === g.player && !promo && !saveError;
     return {
       fen,
       orientation,
@@ -394,7 +408,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       premovable: { enabled: false },
       animation: { enabled: true, duration: 200 },
     };
-  }, [fen, stage, promo, lastMove, calcPos]);
+  }, [fen, stage, promo, lastMove, calcPos, saveError]);
 
   const th = themeByKey(pick.theme);
   const secs = (clock.current.ms / 1000).toFixed(0);
@@ -453,6 +467,12 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       )}
 
       {calcNote && stage === 'play' && <div class="card notice small">{calcNote}</div>}
+      {saveError && (
+        <div class="card bad small">
+          Não foi possível salvar a tentativa ({saveError}).{' '}
+          <button onClick={() => finish(lastSuccess.current)}>Tentar de novo</button>
+        </div>
+      )}
 
       {stage === 'diagnose' && (
         <div class="card">
