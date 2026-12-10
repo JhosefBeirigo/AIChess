@@ -42,8 +42,8 @@ export function applyBoardTheme(key = boardThemeKey()) {
   el.textContent = `
 cg-board { background-color: ${t.light}; background-image: ${svg(t.light, t.dark)}; }
 .orientation-white .ranks :nth-child(odd), .orientation-white .files :nth-child(even),
-.orientation-black .ranks :nth-child(even), .orientation-black .files :nth-child(odd) { color: ${t.light}; }
+.orientation-black .ranks :nth-child(even), .orientation-black .files :nth-child(odd) { color: ${t.dark}; }
 .orientation-white .ranks :nth-child(even), .orientation-white .files :nth-child(odd),
-.orientation-black .ranks :nth-child(odd), .orientation-black .files :nth-child(even) { color: ${t.dark}; }
+.orientation-black .ranks :nth-child(odd), .orientation-black .files :nth-child(even) { color: ${t.light}; }
 `;
 }

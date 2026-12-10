@@ -104,9 +104,14 @@ const DONE_TEXT: Record<string, string> = {
 export function Train({ onExit: exit }: { onExit: () => void }) {
   // ao sair de uma sessão, sincroniza em segundo plano (se configurado)
   const onExit = () => {
+    store.training = false;
     exit();
     store.sync().catch(() => {});
   };
+  useEffect(() => {
+    store.training = true;
+    return () => void (store.training = false);
+  }, []);
   const st = useStore();
   const [ctxValue] = useState<SessionCtx>(newCtx);
   const ctx = { current: ctxValue };
@@ -125,9 +130,12 @@ export function Train({ onExit: exit }: { onExit: () => void }) {
       }
       // tema novo (ou Woodpecker/Simulação) começa pela apresentação
       await store.runAuto();
+      // revisões vencidas vêm antes da apresentação do tema novo
+      const n = await resolveNext(ctx.current);
+      const isReview = n.kind === 'puzzle' && (n.slot === 'review' || n.slot === 'warmup');
       const key = pendingIntro(store.state);
-      if (key) return setIntro(key);
-      setCur(await resolveNext(ctx.current));
+      if (key && !isReview) return setIntro(key);
+      setCur(n);
     } catch (e) {
       setError(navigator.onLine ? (e as Error).message : 'Sem conexão e o pacote de puzzles necessário ainda não está no aparelho.');
     }

@@ -368,3 +368,11 @@ export function pendingIntro(s: State): string | null {
   else if (inSimulation(s)) key = 'simulation';
   return key && !s.introSeen.has(key) ? key : null;
 }
+
+/** Puzzles que precisam estar copiados no aparelho: fichas Leitner, reteste reservado e exemplos. */
+export function referencedPuzzleIds(s: State): Set<string> {
+  const ids = new Set<string>(s.cards.keys());
+  s.progress?.start.reservedIds.forEach((id) => ids.add(id));
+  s.introSeen.forEach((ex) => ex.forEach((id) => ids.add(id)));
+  return ids;
+}

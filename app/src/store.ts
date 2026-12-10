@@ -1,14 +1,14 @@
 // Estado da aplicação: log de eventos + fold + pacotes carregados.
 import { useEffect, useState } from 'preact/hooks';
 import { MIX, THEMES } from './core/curriculum';
-import { apply, fold, type State } from './core/fold';
+import { apply, fold, referencedPuzzleIds, type State } from './core/fold';
 import { nextAuto } from './core/orchestrate';
 import { tzOffsetNow } from './core/rules';
 import type { Packs } from './core/selector';
 import type { AppEvent, EventBody, Manifest, Puzzle } from './core/types';
 import * as db from './data/db';
 import { loadManifest, loadPack } from './data/packs';
-import { getSyncConfig, setSyncConfig, syncNow, type SyncResult } from './data/sync';
+import { getSyncConfig, saveIfStillConnected, syncNow, type SyncResult } from './data/sync';
 
 class Store {
   events: AppEvent[] = [];
@@ -20,6 +20,8 @@ class Store {
   ready = false;
   private lastTs = 0;
   syncing = false;
+  /** Sessão de treino aberta: a sincronização espera, para não refazer o estado no meio de um puzzle. */
+  training = false;
   syncMsg = '';
   private listeners = new Set<() => void>();
 
@@ -52,17 +54,25 @@ class Store {
   /** Sincroniza com o Gist, se configurado. Erros ficam em `syncMsg` (não interrompem o treino). */
   async sync(): Promise<SyncResult | null> {
     const cfg = getSyncConfig();
-    if (this.syncing || !cfg?.token) return null;
+    if (this.syncing || this.training || !cfg?.token) return null;
     this.syncing = true;
     this.syncMsg = 'Sincronizando…';
     this.notify();
     try {
-      const r = await syncNow((b) => this.importBackup(b));
+      const r = await syncNow(
+        (b) => this.importBackup(b),
+        async () => {
+          // só os puzzles que o outro aparelho precisa (fichas, reteste, exemplos); o resto vem dos pacotes
+          const b = await db.exportBackup();
+          const keep = referencedPuzzleIds(this.state);
+          return { ...b, puzzles: b.puzzles.filter((p) => keep.has(p.id)) };
+        },
+      );
       this.syncMsg = r.added ? `Sincronizado: ${r.added} eventos novos de outro aparelho.` : 'Sincronizado.';
       return r;
     } catch (e) {
       const msg = (e as Error).message;
-      setSyncConfig({ ...cfg, lastError: msg });
+      saveIfStillConnected(cfg.token, { lastError: msg });
       this.syncMsg = `Falha na sincronização: ${msg}`;
       throw e;
     } finally {

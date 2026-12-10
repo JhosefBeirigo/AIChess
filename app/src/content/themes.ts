@@ -13,7 +13,7 @@ export const INTROS: Record<string, ThemeIntro> = {
   hangingPiece: {
     transition:
       'Todo o currículo começa pela segurança, como o passo 1 do método Steps. Antes de procurar combinações bonitas, é preciso nunca deixar de ganhar material de graça e nunca entregar o seu. Para quem joga de forma inconsistente, esta é a fonte nº 1 de pontos perdidos.',
-    idea: 'Uma peça "pendurada" é uma peça que pode ser capturada sem custo: ou não tem defensor, ou é atacada mais vezes do que é defendida, ou é defendida apenas por uma peça mais valiosa que o atacante.',
+    idea: 'Uma peça "pendurada" é uma peça que pode ser capturada sem custo: ou não tem defensor, ou é atacada mais vezes do que é defendida, ou é atacada por uma peça de valor menor (um cavalo defendido, atacado por um peão, continua perdendo material).',
     recognize: [
       'Depois de cada lance do adversário, pergunte: o que ele deixou sem defesa?',
       'Conte atacantes e defensores de cada peça atacada.',
@@ -32,7 +32,7 @@ export const INTROS: Record<string, ThemeIntro> = {
   },
   mateIn1: {
     transition:
-      'Ainda no Bloco 0 (segurança), o segundo padrão de um lance é o mate. Ganhar material importa, mas o mate encerra a partida. Treinar mate em 1 cria o hábito de olhar primeiro para o rei adversário, que é o "C" de Xeques no lembrete Xeques · Capturas · Ameaças.',
+      'Ainda no Bloco 0 (segurança), o segundo padrão de um lance é o mate. Ganhar material importa, mas o mate encerra a partida. Treinar mate em 1 cria o hábito de olhar primeiro para o rei adversário: os Xeques vêm antes no lembrete Xeques · Capturas · Ameaças.',
     idea: 'Um xeque é mate quando o rei não pode fugir, a peça que dá xeque não pode ser capturada e não há como interpor uma peça.',
     recognize: [
       'Rei sem casas de fuga (preso pelas próprias peças, pela borda ou por peças suas).',
@@ -57,7 +57,7 @@ export const INTROS: Record<string, ThemeIntro> = {
       'Dois alvos sem defesa, ou o rei + uma peça, no alcance de uma mesma peça sua.',
       'Cavalo: alvos em casas da mesma cor, a distância de "um salto" de uma casa em comum.',
       'Dama e peões também garfam muito; o rei garfa em finais.',
-      'Peças valiosas (rei, dama, torres) alinhadas a um salto de cavalo uma da outra.',
+      'Peças valiosas (rei, dama, torres) em casas da mesma cor, a dois saltos de cavalo uma da outra: existe uma casa que alcança as duas.',
     ],
     how: [
       'Encontre os alvos primeiro; depois procure a casa que ataca os dois.',
@@ -146,7 +146,7 @@ export const INTROS: Record<string, ThemeIntro> = {
   },
   backRankMate: {
     transition:
-      'O Bloco 1 termina com mate. O mate na última fileira é o padrão de mate mais comum em partidas reais e aproveita tudo o que veio antes: desvio do defensor, eliminação da defesa e cravadas.',
+      'O Bloco 1 termina com mate. O mate na última fileira é o padrão de mate mais comum em partidas reais e usa o que você já viu: eliminação da defesa, cravadas e peças sem defesa. Ele também prepara o desvio, que vem no Bloco 3.',
     idea: 'O rei está na 1ª/8ª fileira, preso pelos próprios peões. Uma torre ou dama que chega a essa fileira sem ser capturada dá mate.',
     recognize: [
       'Rei atrás de três peões sem "luft" (nenhum peão avançado para abrir uma casa).',
@@ -202,14 +202,14 @@ export const INTROS: Record<string, ThemeIntro> = {
   xRayAttack: {
     transition:
       'Depois do espeto, o raio X usa a mesma geometria de linha, mas de forma mais sutil: a peça age através de outra. É o motivo que a tradução do Lichess confunde com o espeto.',
-    idea: 'Uma peça de longo alcance ataca ou defende uma casa através de uma peça (sua ou inimiga) que está no caminho. Quando a peça do meio sai ou é trocada, o efeito aparece.',
+    idea: 'Uma peça de longo alcance ataca ou defende uma casa através de uma peça inimiga que está no caminho. Quando a peça do meio sai ou é capturada, a sua peça passa a agir naquela linha.',
     recognize: [
-      'Torres dobradas ou dama atrás de torre: a de trás "defende" através da da frente.',
-      'Uma casa que parece defendida pelo adversário, mas a sua peça também a controla por trás de outra.',
+      'Uma peça inimiga entre a sua torre/bispo/dama e uma casa importante (ex.: sua torre atrás da torre adversária, de olho na última fileira).',
+      'Uma casa que parece defendida pelo adversário, mas que a sua peça também controla através da peça dele.',
     ],
     how: [
       'Ao contar atacantes e defensores de uma casa, inclua as peças em raio X.',
-      'Troque a peça do meio para ativar a de trás.',
+      'Force a peça inimiga do meio a sair ou capture-a: a linha se abre e a sua peça passa a agir.',
     ],
     pitfalls: [
       'Contar errado as trocas numa casa por não ver a peça em raio X.',
