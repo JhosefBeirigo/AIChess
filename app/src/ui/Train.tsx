@@ -17,7 +17,8 @@ import { applyCalculatedLine, asNormal, fenOf, lichessAnalysisUrl, playOpponent,
 import { cutFor, tzOffsetNow } from '../core/rules';
 import type { AttemptPayload, ErrorCategory } from '../core/types';
 import { store, useStore } from '../store';
-import { Board, TurnBadge } from './Board';
+import { Board, CgPiece, TurnBadge } from './Board';
+import { INTROS } from '../content/themes';
 import { CutCard } from './screens';
 import { IntroGate, SolutionStepper } from './learn';
 import { pendingIntro } from '../core/fold';
@@ -471,6 +472,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   const [placementNo] = useState(() => store.state.placement.length + 1);
   // depois de um erro, a solução aparece no tabuleiro principal (diagnóstico e revisão)
   const showSolution = result === false && (stage === 'diagnose' || stage === 'review');
+  // PC: dicas do tema no painel ao lado (não na Simulação/treino misto, que escondem o tema)
+  const tips = ['immersion', 'deepening', 'consolidation'].includes(pick.phase) && pick.slot !== 'mix' ? INTROS[pick.theme]?.recognize : undefined;
   const secs = (clock.current.ms / 1000).toFixed(0);
   void tick;
 
@@ -492,24 +495,37 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
 
       <div class="train-body">
       <div class="board-col">
-      {stage === 'calc' && calcPos.turn !== orientation ? (
-        <TurnBadge color={calcPos.turn}>Vez das <strong>{calcPos.turn === 'white' ? 'Brancas' : 'Pretas'}</strong>: a resposta que você espera</TurnBadge>
+      {stage === 'calc' && calcPos.turn !== orientation && !calcPos.isEnd() ? (
+        <TurnBadge color={calcPos.turn}>Vez das <strong>{calcPos.turn === 'white' ? 'Brancas' : 'Pretas'}</strong> (resposta esperada)</TurnBadge>
       ) : (
         <TurnBadge color={orientation} />
       )}
       {showSolution && <SolutionStepper puzzle={pick.puzzle} keys main />}
       <div class={`board-area ${stage === 'calc' ? 'sandbox' : ''}`} hidden={showSolution}>
         <Board config={config} onApi={(a) => (api.current = a)} />
-        {promo && (
-          <div class="promo">
-            {(['queen', 'knight', 'rook', 'bishop'] as Role[]).map((r) => (
-              <button onClick={() => { const p = promo; setPromo(null); onMove(p.from, p.to, r); }}>
-                <span class="glyph">{(orientation === 'white' ? { queen: '♕', knight: '♘', rook: '♖', bishop: '♗' } : { queen: '♛', knight: '♞', rook: '♜', bishop: '♝' })[r as 'queen']}</span>
-                {{ queen: 'Dama', knight: 'Cavalo', rook: 'Torre', bishop: 'Bispo' }[r as string]}
-              </button>
-            ))}
-          </div>
-        )}
+        {promo && (() => {
+          // escolha da promoção sobre a própria casa, em coluna para dentro do tabuleiro (como no Lichess)
+          const file = promo.to.charCodeAt(0) - 97;
+          const rank = +promo.to[1];
+          const col = orientation === 'white' ? file : 7 - file;
+          const row = orientation === 'white' ? 8 - rank : rank - 1;
+          const dir = row === 0 ? 1 : -1;
+          const color = rank === 8 ? 'white' : 'black';
+          return (
+            <div class="promo" onClick={() => setPromo(null)}>
+              {(['queen', 'knight', 'rook', 'bishop'] as Role[]).map((r, i) => (
+                <button
+                  class="promo-square"
+                  aria-label={{ queen: 'Dama', knight: 'Cavalo', rook: 'Torre', bishop: 'Bispo' }[r as string]}
+                  style={{ left: `${col * 12.5}%`, top: `${(row + i * dir) * 12.5}%` }}
+                  onClick={(e) => { e.stopPropagation(); const p = promo; setPromo(null); onMove(p.from, p.to, r); }}
+                >
+                  <span class="cg-wrap promo-piece"><CgPiece class={`${r} ${color}`} /></span>
+                </button>
+              ))}
+            </div>
+          );
+        })()}
       </div>
 
       {showReminder && stage !== 'review' && stage !== 'diagnose' && (
@@ -517,6 +533,14 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       )}
       </div>
       <div class="side-col">
+
+      {tips && (stage === 'play' || stage === 'calc') && (
+        <div class="card desktop-block small">
+          <h3>Como reconhecer</h3>
+          <ul class="tips">{tips.map((x) => <li>{x}</li>)}</ul>
+          <p class="muted">Antes de mover: Xeques · Capturas · Ameaças, dos dois lados.</p>
+        </div>
+      )}
 
       {stage === 'calc' && (
         <div class="card">
@@ -589,6 +613,7 @@ function Review({ pick, success, grade, preconditions, onNext, slow, timeMs }: {
 }) {
   const sans = useMemo(() => solutionSan(pick.puzzle.fen, pick.puzzle.moves), [pick.puzzle.id]);
   const [excluded, setExcluded] = useState(false);
+  const busyEx = useRef(false);
   return (
     <div class="card">
       <h3 class={success ? 'good' : 'bad'}>{success ? 'Correto!' : 'Solução'}</h3>
@@ -610,13 +635,18 @@ function Review({ pick, success, grade, preconditions, onNext, slow, timeMs }: {
         <button class="primary" data-primary onClick={onNext}>Próximo <kbd class="desktop-only">Enter</kbd></button>
         {pick.theme !== 'mix' && (
           <button
-            disabled={excluded}
             onClick={async () => {
-              await store.emit({ type: 'puzzleExcluded', payload: { puzzleId: pick.puzzle.id, reason: 'tema não corresponde' } });
-              setExcluded(true);
+              if (busyEx.current) return;
+              busyEx.current = true;
+              try {
+                await store.emit({ type: 'puzzleExcluded', payload: { puzzleId: pick.puzzle.id, reason: 'tema não corresponde', undo: excluded || undefined } });
+                setExcluded(!excluded);
+              } finally {
+                busyEx.current = false;
+              }
             }}
           >
-            {excluded ? 'Excluído' : 'Tema não corresponde'}
+            {excluded ? 'Desfazer exclusão' : 'Tema não corresponde'}
           </button>
         )}
       </div>

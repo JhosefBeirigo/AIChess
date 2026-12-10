@@ -242,8 +242,9 @@ export function apply(s: State, e: AppEvent): State {
       s.ratingHistory.push({ ts: e.ts, R: s.R });
       break;
     case 'puzzleExcluded':
-      s.excluded.add(e.payload.puzzleId);
-      s.cards.delete(e.payload.puzzleId);
+      // o card de revisão fica guardado (os seletores ignoram excluídos), para a exclusão poder ser desfeita
+      if (e.payload.undo) s.excluded.delete(e.payload.puzzleId);
+      else s.excluded.add(e.payload.puzzleId);
       break;
     case 'themeStarted': {
       if (s.progress) break;

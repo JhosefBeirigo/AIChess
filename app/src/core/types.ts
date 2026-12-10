@@ -96,7 +96,8 @@ export type EventBody =
       type: 'woodpeckerCycleDone';
       payload: { setId: string; cycle: number; totalMs: number; correct: number; singleSession: boolean; tzOffset: number };
     }
-  | { type: 'puzzleExcluded'; payload: { puzzleId: string; reason: string } }
+  // undo: desfaz uma exclusão (mesmo tipo de evento, para aparelhos com versão antiga não recusarem a sincronização)
+  | { type: 'puzzleExcluded'; payload: { puzzleId: string; reason: string; undo?: boolean } }
   | { type: 'themeStarted'; payload: ThemeStarted }
   | { type: 'phaseDecision'; payload: PhaseDecision }
   | { type: 'introSeen'; payload: { key: string; exampleIds: string[] } };

@@ -295,7 +295,7 @@ export function next(s: State, packs: Packs, ctx: SessionCtx): Next {
   const p = s.progress;
   if (ctx.warmup && p && ctx.warmupMs < WARMUP_MS) {
     const theme = p.start.theme;
-    const card = [...s.cards.values()].find((c) => c.theme === theme && ctx.lookup.has(c.puzzleId) && c.due <= day);
+    const card = [...s.cards.values()].find((c) => c.theme === theme && ctx.lookup.has(c.puzzleId) && c.due <= day && !s.excluded.has(c.puzzleId));
     if (card) return { ...reviewPick(s, ctx, card)!, slot: 'warmup' };
     if (!packs[theme]) return { kind: 'needPack', theme };
     const got = choose(s, { theme, pack: packs[theme], prof: 'B', band: p.start.band, level: 'B', allowReuse: true }, { ...ctx, now: ctx.now + 30 * 86_400_000 });

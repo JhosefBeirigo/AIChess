@@ -29,12 +29,12 @@ export function Board({ config, onApi }: { config: Config; onApi?: (api: Api) =>
 }
 
 // elemento <piece> do chessground (não é um elemento HTML conhecido pelo JSX)
-const CgPiece = 'piece' as unknown as 'i';
+export const CgPiece = 'piece' as unknown as 'i';
 
 /** Selo bem visível com a cor que joga: fundo da cor da peça. */
 export function TurnBadge({ color, children }: { color: 'white' | 'black'; children?: preact.ComponentChildren }) {
   return (
-    <div class={`turn-badge ${color}`} role="status">
+    <div class={`turn-badge ${color}`}>
       {/* rei no mesmo desenho das peças do tabuleiro (sprite do chessground dentro de .cg-wrap) */}
       <span class="cg-wrap turn-icon" aria-hidden="true"><CgPiece class={`king ${color}`} /></span>
       <span>{children ?? <>Você joga com as <strong>{color === 'white' ? 'Brancas' : 'Pretas'}</strong></>}</span>

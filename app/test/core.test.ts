@@ -205,6 +205,24 @@ describe('regressões da revisão', () => {
     const good = ev(2, { type: 'settingSet', payload: { key: 'rating', value: 1300 } });
     expect(fold([bad, good]).R).toBe(1300);
   });
+
+  it('exclusão de puzzle pode ser desfeita e o card de revisão volta', () => {
+    const att = ev(T0, {
+      type: 'attempt',
+      payload: {
+        puzzleId: 'p1', theme: 'fork', phase: 'immersion', level: 'B', slot: 'quota', sessionId: 's', reuse: false, calcMode: false,
+        timeMs: 5000, calcMs: 0, success: false, wrongMoveIdx: 0, puzzleRating: 1200, len: 1, v: ['N', 'c', 'x'],
+        userRatingBefore: 1200, tzOffset: 0,
+      },
+    } as never);
+    const ex = ev(T0 + 1, { type: 'puzzleExcluded', payload: { puzzleId: 'p1', reason: 'tema não corresponde' } });
+    const undo = ev(T0 + 2, { type: 'puzzleExcluded', payload: { puzzleId: 'p1', reason: 'tema não corresponde', undo: true } });
+    expect(fold([att]).cards.has('p1')).toBe(true);
+    expect(fold([att, ex]).excluded.has('p1')).toBe(true);
+    const s = fold([att, ex, undo]);
+    expect(s.excluded.has('p1')).toBe(false);
+    expect(s.cards.has('p1')).toBe(true);
+  });
 });
 
 describe('modo cálculo no tabuleiro', () => {
