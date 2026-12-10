@@ -49,3 +49,52 @@ cg-board { background-color: ${t.light}; background-image: ${svg(t.light, t.dark
 .orientation-black .ranks :nth-child(odd), .orientation-black .files :nth-child(odd) { color: ${t.dark}; }
 `;
 }
+
+// Estilos de peças. 'cburnett' é o padrão do Lichess (já vem no CSS do chessground); os outros
+// estão em public/pieces/<chave>/ (ver public/pieces/CREDITS.md para autores e licenças).
+export interface PieceSet {
+  key: string;
+  label: string;
+}
+
+export const PIECE_SETS: PieceSet[] = [
+  { key: 'cburnett', label: 'Lichess (padrão)' },
+  { key: 'merida', label: 'Merida' },
+  { key: 'chessnut', label: 'Chessnut' },
+  { key: 'fantasy', label: 'Fantasy' },
+  { key: 'celtic', label: 'Celtic' },
+];
+
+const PIECE_STORAGE = 'aichess.pieces';
+const ROLES: Record<string, string> = { pawn: 'P', knight: 'N', bishop: 'B', rook: 'R', queen: 'Q', king: 'K' };
+
+export const pieceSetKey = (): string => localStorage.getItem(PIECE_STORAGE) ?? 'cburnett';
+
+/** URL da imagem de uma peça no estilo escolhido (para miniaturas no seletor). */
+export const pieceUrl = (set: string, color: 'w' | 'b', role: string) => `${import.meta.env.BASE_URL}pieces/${set}/${color}${role}.svg`;
+
+/** Aplica o estilo sobrepondo as imagens do chessground (vale também para o selo e a promoção). */
+export function applyPieceSet(key = pieceSetKey()) {
+  const set = PIECE_SETS.find((x) => x.key === key) ?? PIECE_SETS[0];
+  try {
+    localStorage.setItem(PIECE_STORAGE, set.key);
+  } catch {
+    /* sem armazenamento: vale até fechar */
+  }
+  let el = document.getElementById('piece-set') as HTMLStyleElement | null;
+  if (!el) {
+    el = document.createElement('style');
+    el.id = 'piece-set';
+    document.head.appendChild(el);
+  }
+  el.textContent =
+    set.key === 'cburnett'
+      ? ''
+      : Object.entries(ROLES)
+          .flatMap(([role, r]) =>
+            (['white', 'black'] as const).map(
+              (c) => `.cg-wrap piece.${role}.${c} { background-image: url("${pieceUrl(set.key, c === 'white' ? 'w' : 'b', r)}"); }`,
+            ),
+          )
+          .join('\n');
+}

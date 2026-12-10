@@ -6,10 +6,11 @@ import { Progress, Settings, ThemeCard, Today, WoodpeckerView } from './ui/scree
 import { Train } from './ui/Train';
 import { MethodGuide } from './ui/learn';
 import './styles.css';
-import { applyBoardTheme } from './ui/boardTheme';
+import { applyBoardTheme, applyPieceSet } from './ui/boardTheme';
 import { requestPersistence } from './data/persist';
 
 applyBoardTheme();
+applyPieceSet();
 
 registerSW({ immediate: true });
 

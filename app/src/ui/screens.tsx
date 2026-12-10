@@ -10,7 +10,8 @@ import { exportBackup, type Backup } from '../data/db';
 import { fetchPuzzleRating, type LichessPuzzleRating } from '../data/lichess';
 import { getSyncConfig, setSyncConfig, TOKEN_URL } from '../data/sync';
 import { isPersisted, persistenceAvailable, requestPersistence } from '../data/persist';
-import { applyBoardTheme, BOARD_THEMES, boardThemeKey } from './boardTheme';
+import { applyBoardTheme, applyPieceSet, BOARD_THEMES, boardThemeKey, PIECE_SETS, pieceSetKey, pieceUrl } from './boardTheme';
+import { CgPiece } from './Board';
 import { getPrefs, setPref } from './prefs';
 import { playSound } from './sound';
 import { store, useStore } from '../store';
@@ -305,6 +306,7 @@ function SyncCard() {
 
 function BoardPicker() {
   const [current, setCurrent] = useState(boardThemeKey());
+  const [pieces, setPieces] = useState(pieceSetKey());
   return (
     <div class="card">
       <h3>Tabuleiro</h3>
@@ -314,6 +316,20 @@ function BoardPicker() {
             onClick={() => { applyBoardTheme(t.key); setCurrent(t.key); }}>
             <span style={{ background: `linear-gradient(135deg, ${t.light} 0 50%, ${t.dark} 50% 100%)` }} />
             <small>{t.label}</small>
+          </button>
+        ))}
+      </div>
+      <h4>Peças</h4>
+      <div class="swatches">
+        {PIECE_SETS.map((p) => (
+          <button class={`swatch ${pieces === p.key ? 'on' : ''}`} title={p.label} aria-label={p.label} aria-pressed={pieces === p.key}
+            onClick={() => { applyPieceSet(p.key); setPieces(p.key); }}>
+            {p.key === 'cburnett' ? (
+              <span class="cg-wrap piece-thumb"><CgPiece class="knight white" /></span>
+            ) : (
+              <span class="piece-thumb" style={{ backgroundImage: `url("${pieceUrl(p.key, 'w', 'N')}")` }} />
+            )}
+            <small>{p.label}</small>
           </button>
         ))}
       </div>
@@ -575,6 +591,7 @@ export function Settings({ onGuide }: { onGuide: () => void }) {
       <button onClick={onGuide}>Como funciona o método</button>
       <div class="card small muted">
         <p>Base de puzzles do Lichess (CC0) de {st.manifest?.dbDate ?? '—'}.</p>
+        <p>Peças: Lichess/cburnett (GPLv2+), Merida (Armando H. Marroquin, GPLv2+), Chessnut (Alexis Luengas, Apache 2.0), Fantasy e Celtic (Maurizio Monge, MIT).</p>
         <p>AIChess é software livre (GPL-3.0). <a href="https://github.com/JhosefBeirigo/AIChess" target="_blank" rel="noopener">Código-fonte</a>. Tabuleiro chessground e regras chessops, do Lichess.</p>
       </div>
     </div>
