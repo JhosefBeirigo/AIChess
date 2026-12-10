@@ -50,6 +50,8 @@ export interface AttemptPayload {
   calcMs: number;
   calcGrade?: 'complete' | 'partial' | 'wrong'; // linha calculada no tabuleiro
   success: boolean;
+  /** usou o botão Dica: não conta para rating/métrica e o puzzle volta para revisão */
+  hint?: boolean;
   wrongMoveIdx: number | null;
   puzzleRating: number;
   len: number;

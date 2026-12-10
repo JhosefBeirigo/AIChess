@@ -21,6 +21,14 @@ export function SolutionStepper({ puzzle, hidden = false, keys = false, main = f
     return { fen: fenOf(g), last: chessgroundMove(g.solution[step]) as Key[], player: g.player };
   }, [step, puzzle.id]);
   const orientation = startGame(puzzle.fen, puzzle.moves).player;
+  // memorizado: o pai re-renderiza a cada 250 ms (relógio) e não precisa redesenhar o tabuleiro
+  const config = useMemo(
+    () => ({
+      fen: view.fen, orientation, lastMove: view.last, coordinates: true, viewOnly: false,
+      movable: { free: false, color: undefined }, draggable: { enabled: false }, selectable: { enabled: false },
+    }),
+    [view, orientation],
+  );
   // PC: setas ← → percorrem a solução
   useEffect(() => {
     if (!keys || !show) return;
@@ -39,10 +47,7 @@ export function SolutionStepper({ puzzle, hidden = false, keys = false, main = f
     <div class={main ? 'solution-main' : ''}>
       <div class="solution-board">
         {/* sem mover peças, mas com setas (clique direito / dois dedos) para analisar */}
-        <Board config={{
-          fen: view.fen, orientation, lastMove: view.last, coordinates: true, viewOnly: false,
-          movable: { free: false, color: undefined }, draggable: { enabled: false }, selectable: { enabled: false },
-        }} />
+        <Board config={config} />
       </div>
       {!show ? (
         <div class="row">

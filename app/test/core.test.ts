@@ -224,6 +224,23 @@ describe('regressões da revisão', () => {
     expect(s.cards.has('p1')).toBe(true);
   });
 
+  it('acerto com dica não mexe no rating e o puzzle volta para revisão', () => {
+    const base = ev(T0 - 1, { type: 'settingSet', payload: { key: 'rating', value: 1500 } });
+    const att = ev(T0, {
+      type: 'attempt',
+      payload: {
+        puzzleId: 'p3', theme: 'fork', phase: 'immersion', level: 'B', slot: 'quota', sessionId: 's', reuse: false, calcMode: false,
+        timeMs: 5000, calcMs: 0, success: true, hint: true, wrongMoveIdx: null, puzzleRating: 1500, len: 1, v: ['N', 'c', 'x'],
+        userRatingBefore: 1500, tzOffset: 0,
+      },
+    } as never);
+    const s = fold([base, att]);
+    expect(s.R).toBe(1500);
+    expect(s.rated).toBe(0);
+    expect(s.cards.get('p3')?.box).toBe(1);
+    expect(s.seen.get('p3')?.lastCorrectTs).toBe(0);
+  });
+
   it('card guardado de puzzle excluído não aparece nas revisões', () => {
     const att = ev(T0, {
       type: 'attempt',

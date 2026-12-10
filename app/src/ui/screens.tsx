@@ -5,7 +5,7 @@ import { THEMES, themeByKey, themeName, type Theme } from '../core/curriculum';
 import { dayQuotaMet, QUOTA, inSimulation, pendingIntro, woodpeckerDue, type State } from '../core/fold';
 import { ThemeStudy } from './learn';
 import { dueCards, pauseDays } from '../core/selector';
-import { dayOf, tzOffsetNow } from '../core/rules';
+import { cutFor, dayOf, tzOffsetNow } from '../core/rules';
 import { exportBackup, type Backup } from '../data/db';
 import { fetchPuzzleRating, type LichessPuzzleRating } from '../data/lichess';
 import { getSyncConfig, setSyncConfig, TOKEN_URL } from '../data/sync';
@@ -14,7 +14,7 @@ import { applyBoardTheme, BOARD_THEMES, boardThemeKey } from './boardTheme';
 import { getPrefs, setPref } from './prefs';
 import { playSound } from './sound';
 import { store, useStore } from '../store';
-import type { SettingKey } from '../core/types';
+import type { AttemptPayload, SettingKey } from '../core/types';
 
 const PHASE: Record<string, string> = { immersion: 'Imersão', deepening: 'Aprofundamento', consolidation: 'Consolidação' };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -101,6 +101,7 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
         {s.progress && pauseDays(s, todayNum()) > 2 && <p class="small">Você ficou mais de 2 dias fora: a sessão começa com 15 min de revisão do tema.</p>}
         <button class="primary big" data-start onClick={onTrain}>{pendingIntro(s) ? 'Conhecer o novo tema' : 'Começar sessão'}</button>
       </div>
+      <WeekCard />
       {woodpeckerDue(s) !== null && !wp && <p class="muted small">Woodpecker do bloco em preparação.</p>}
     </div>
   );
@@ -147,6 +148,46 @@ function LichessImport() {
           <button class="primary" onClick={use}>Usar este rating</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Últimos 7 dias contra os 7 anteriores: dias de estudo, puzzles, acerto e rapidez. */
+function weekStats(from: number, to: number) {
+  const s = store.state;
+  const cutMs = s.progress?.start.cutMs ?? (s.settings.cutMs as number | undefined) ?? 20_000;
+  const evs = store.events.filter(
+    (e) => e.type === 'attempt' && e.ts >= from && e.ts < to && (e.payload as AttemptPayload).slot !== 'placement',
+  );
+  const atts = evs.map((e) => e.payload as AttemptPayload);
+  const right = atts.filter((a) => a.success && !a.hint);
+  return {
+    n: atts.length,
+    days: new Set(evs.map((e) => dayOf(e.ts, (e.payload as AttemptPayload).tzOffset))).size,
+    acc: atts.length ? right.length / atts.length : 0,
+    fast: right.length ? right.filter((a) => a.timeMs < cutFor(a.len, cutMs)).length / right.length : 0,
+  };
+}
+
+function WeekCard() {
+  useStore();
+  const now = Date.now();
+  const W = 7 * 86_400_000;
+  const cur = weekStats(now - W, now + 1);
+  const prev = weekStats(now - 2 * W, now - W);
+  if (!cur.n && !prev.n) return null;
+  const trend = (a: number, b: number, n: number) =>
+    !n || Math.abs(a - b) < 0.02 ? '' : a > b ? ' ▲' : ' ▼';
+  return (
+    <div class="card week">
+      <h3>Últimos 7 dias</h3>
+      <div class="week-grid">
+        <div><strong>{cur.days}</strong><span>{cur.days === 1 ? 'dia' : 'dias'} de estudo</span></div>
+        <div><strong>{cur.n}</strong><span>puzzles{prev.n ? ` (antes: ${prev.n})` : ''}</span></div>
+        <div><strong>{pct(cur.acc)}{trend(cur.acc, prev.acc, prev.n)}</strong><span>acerto</span></div>
+        <div><strong>{pct(cur.fast)}{trend(cur.fast, prev.fast, prev.n)}</strong><span>acertos rápidos</span></div>
+      </div>
+      {prev.n > 0 && <p class="small muted">▲ ▼ comparam com os 7 dias anteriores.</p>}
     </div>
   );
 }

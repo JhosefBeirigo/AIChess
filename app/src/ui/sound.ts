@@ -4,11 +4,15 @@ import { getPrefs } from './prefs';
 export type SoundKind = 'move' | 'capture' | 'correct' | 'wrong';
 
 let ctx: AudioContext | null = null;
+let idle: ReturnType<typeof setTimeout> | undefined;
 
 function audio(): AudioContext | null {
   if (!getPrefs().sound || typeof AudioContext === 'undefined') return null;
   ctx ??= new AudioContext();
-  if (ctx.state === 'suspended') void ctx.resume();
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  // libera o áudio do sistema depois de alguns segundos sem som (bateria no celular)
+  clearTimeout(idle);
+  idle = setTimeout(() => ctx?.suspend().catch(() => {}), 3000);
   return ctx;
 }
 

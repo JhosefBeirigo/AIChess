@@ -126,7 +126,7 @@ const resetCount = () => ({ quota: 0, retest: 0, weak: 0, themeError: 0 });
 function applyLeitner(s: State, a: Attempt, day: number) {
   if (a.level === 'N' || a.level === 'W') return;
   const card = s.cards.get(a.puzzleId);
-  if (!a.success) {
+  if (!a.success || a.hint) {
     s.cards.set(a.puzzleId, {
       puzzleId: a.puzzleId,
       theme: card?.theme ?? a.theme,
@@ -151,11 +151,13 @@ function applyLeitner(s: State, a: Attempt, day: number) {
 }
 
 function applyAttempt(s: State, id: string, ts: number, p: AttemptPayload) {
-  const unique = !p.reuse && !s.seen.has(p.puzzleId);
+  // com dica: não entra em rating, métrica nem histórico do tema (mas o puzzle conta como visto)
+  const unique = !p.reuse && !p.hint && !s.seen.has(p.puzzleId);
+  const solved = p.success && !p.hint;
   const a: Attempt = { ...p, id, ts, unique };
   const day = dayOf(ts, p.tzOffset);
   const prev = s.seen.get(p.puzzleId);
-  s.seen.set(p.puzzleId, { lastTs: ts, lastCorrectTs: p.success ? ts : (prev?.lastCorrectTs ?? 0) });
+  s.seen.set(p.puzzleId, { lastTs: ts, lastCorrectTs: solved ? ts : (prev?.lastCorrectTs ?? 0) });
   s.lastActivityDay = day;
   s.daysStudied.add(day);
 
@@ -178,7 +180,7 @@ function applyAttempt(s: State, id: string, ts: number, p: AttemptPayload) {
   const w = s.woodpecker;
   if (p.level === 'W' && w && p.setId === w.setId && p.cycle === w.cycles.length + 1) {
     if (!w.current.has(p.puzzleId))
-      w.current.set(p.puzzleId, { success: p.success, timeMs: p.timeMs, sessionId: p.sessionId });
+      w.current.set(p.puzzleId, { success: solved, timeMs: p.timeMs, sessionId: p.sessionId });
   }
 
   if (p.slot === 'extra') s.extraByDay.set(day, (s.extraByDay.get(day) ?? 0) + 1);

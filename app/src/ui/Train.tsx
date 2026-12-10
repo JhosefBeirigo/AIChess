@@ -4,7 +4,7 @@ import { uuid } from '../core/uuid';
 import type { Config } from 'chessground/config';
 import type { Key } from 'chessground/types';
 import { chessgroundDests, chessgroundMove } from 'chessops/compat';
-import { parseSquare } from 'chessops/util';
+import { makeSquare, parseSquare } from 'chessops/util';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { Move } from 'chessops/types';
@@ -164,6 +164,17 @@ export function Train({ onExit }: { onExit: () => void }) {
   const [placed, setPlaced] = useState<{ R: number; right: number; n: number } | null>(null);
   // rating no início (ou logo após o nivelamento): base da variação no resumo
   const [startR, setStartR] = useState(() => store.state.R);
+  // puzzles errados nesta sessão (para o treino livre no fim) e o treino livre em andamento
+  const missed = useRef<Pick[]>([]);
+  const [practice, setPractice] = useState<{ list: Pick[]; i: number } | null>(null);
+  // confirmação antes de sair com um puzzle em andamento (✕ ou "voltar" do Android)
+  const [confirmExit, setConfirmExit] = useState(false);
+  const requestExit = () => (store.puzzleActive ? setConfirmExit(true) : onExit());
+  useEffect(() => {
+    const ask = () => setConfirmExit(true);
+    addEventListener('aichess:exit-request', ask);
+    return () => removeEventListener('aichess:exit-request', ask);
+  }, []);
 
   const advance = async () => {
     setCur(null);
@@ -204,6 +215,36 @@ export function Train({ onExit }: { onExit: () => void }) {
         </div>
       </div>
     );
+  if (practice) {
+    const p = practice.list[practice.i];
+    if (p)
+      return (
+        <>
+          {confirmExit && <ConfirmExit onStay={() => setConfirmExit(false)} onLeave={onExit} />}
+          <PuzzleView
+            key={`treino-${practice.i}`}
+            pick={p}
+            ctx={ctx.current}
+            practice
+            onDone={() => setPractice({ ...practice, i: practice.i + 1 })}
+            onExit={requestExit}
+          />
+        </>
+      );
+    return (
+      <div class="card">
+        <h2>Treino livre concluído</h2>
+        <p>Você refez os {practice.list.length} puzzles que tinha errado. Eles também voltam nas revisões, nos próximos dias.</p>
+        <button class="primary" onClick={() => setPractice(null)}>Voltar</button>
+      </div>
+    );
+  }
+  // treino livre com os erros desta sessão (não conta para nada)
+  const repeat = missed.current.length > 0 && (
+    <button onClick={() => setPractice({ list: [...missed.current], i: 0 })}>
+      Refazer os {missed.current.length} que errei (treino livre, não conta)
+    </button>
+  );
   if (placed)
     return (
       <div class="card train">
@@ -228,6 +269,7 @@ export function Train({ onExit }: { onExit: () => void }) {
           <button class="primary" onClick={() => { ctx.current.continueExtra = true; advance(); }}>Continuar</button>
           <button onClick={onExit}>Encerrar</button>
         </div>
+        {repeat}
       </div>
     );
   if (cur.kind !== 'puzzle' && proposedCut(st.state))
@@ -243,24 +285,53 @@ export function Train({ onExit }: { onExit: () => void }) {
         <h2>Sessão encerrada</h2>
         <p>{cur.kind === 'done' ? DONE_TEXT[cur.reason] : ''}</p>
         {sessionStats(ctx.current.id).n ? <SessionSummary id={ctx.current.id} startR={startR} /> : <p class="muted">{count} puzzles nesta sessão.</p>}
-        <button class="primary" onClick={onExit}>Voltar</button>
+        <div class="row">
+          <button class="primary" onClick={onExit}>Voltar</button>
+          {repeat}
+        </div>
       </div>
     );
 
+  const pick = cur;
   return (
-    <PuzzleView
-      key={`${cur.puzzle.id}-${count}`}
-      pick={cur}
-      ctx={ctx.current}
-      onDone={() => { setCount((c) => c + 1); advance(); }}
-      onExit={onExit}
-    />
+    <>
+      {confirmExit && <ConfirmExit onStay={() => setConfirmExit(false)} onLeave={onExit} />}
+      <PuzzleView
+        key={`${cur.puzzle.id}-${count}`}
+        pick={cur}
+        ctx={ctx.current}
+        onDone={() => { setCount((c) => c + 1); advance(); }}
+        onExit={requestExit}
+        onResult={(solved) => { if (!solved && !missed.current.some((m) => m.puzzle.id === pick.puzzle.id)) missed.current.push(pick); }}
+      />
+    </>
+  );
+}
+
+function ConfirmExit({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+  return (
+    <div class="modal-backdrop" onClick={onStay}>
+      <div class="card modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <h3>Sair da sessão?</h3>
+        <p>O puzzle em andamento será descartado: não conta nem como erro nem como acerto.</p>
+        <div class="row">
+          <button class="primary" onClick={onStay}>Continuar resolvendo</button>
+          <button onClick={onLeave}>Sair</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
 type Stage = 'calc' | 'play' | 'diagnose' | 'review';
 
-function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx; onDone: () => void; onExit: () => void }) {
+function PuzzleView({ pick, ctx, onDone, onExit, practice = false, onResult }: {
+  pick: Pick; ctx: SessionCtx; onDone: () => void; onExit: () => void;
+  /** treino livre: nada é gravado */
+  practice?: boolean;
+  /** resultado gravado (acerto sem dica = true) */
+  onResult?: (solved: boolean) => void;
+}) {
   const s = useStore().state;
   const [gameValue] = useState<PuzzleGame>(() => startGame(pick.puzzle.fen, pick.puzzle.moves));
   const [clockValue] = useState(() => new Clock());
@@ -272,7 +343,10 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   // evita gravar dois eventos (duplo toque, Enter repetido) enquanto um emit está em andamento
   const busy = useRef(false);
   const mountedAt = useRef(performance.now());
-  const calcMode = pick.calcRequired;
+  const calcMode = pick.calcRequired && !practice;
+  // dica: casa da peça que deve se mover no lance atual (`hintPly`); usar dica marca a tentativa
+  const [hintPly, setHintPly] = useState<number | null>(null);
+  const hintUsed = useRef(false);
   const [stage, setStage] = useState<Stage>(calcMode ? 'calc' : 'play');
   // modo cálculo: linha jogada no tabuleiro de rascunho (os dois lados)
   const [calcLine, setCalcLine] = useState<Move[]>([]);
@@ -324,6 +398,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       const click = (sel: string) => (document.querySelector(sel) as HTMLButtonElement | null)?.click();
       if (e.key === 'Enter') click('.train [data-primary]:not([disabled])');
       else if (stage === 'diagnose' && /^[1-4]$/.test(e.key)) click(`.train [data-diag="${e.key}"]`);
+      else if (stage === 'play' && (e.key === 'h' || e.key === 'H')) click('.train [data-hint]:not([disabled])');
       else if (stage === 'calc' && e.key === 'Backspace') setCalcLine((l) => l.slice(0, -1));
       else return;
       e.preventDefault();
@@ -356,6 +431,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     clock.current.pause();
     if (!success) navigator.vibrate?.(120);
     setResult(success);
+    if (practice) return setStage('review');
     const e = await store.emit(
       {
         type: 'attempt',
@@ -363,7 +439,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
           puzzleId: pick.puzzle.id, theme: pick.theme, phase: pick.phase, level: pick.level, slot: pick.slot,
           sessionId: ctx.id, reuse: pick.reuse, calcMode, timeMs: clock.current.ms, calcMs: calcMs.current,
           calcGrade: calcResult.current?.grade,
-          success, wrongMoveIdx: success ? null : Math.floor((game.current.ply - 1) / 2),
+          success, hint: hintUsed.current || undefined, wrongMoveIdx: success ? null : Math.floor((game.current.ply - 1) / 2),
           puzzleRating: pick.puzzle.rating, len: pick.puzzle.len, v: pick.puzzle.v,
           userRatingBefore: Math.round(pick.userRating), tzOffset: tzOffsetNow(), setId: pick.setId, cycle: pick.cycle,
         },
@@ -371,6 +447,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       [pick.puzzle],
     );
     attemptId.current = e.id;
+    onResult?.(success && !hintUsed.current);
     if (pick.slot === 'review' || pick.slot === 'themeError') ctx.reviewMs += clock.current.ms;
     if (pick.slot === 'warmup') ctx.warmupMs += clock.current.ms;
     setStage(success ? 'review' : pick.level === 'N' || pick.level === 'W' ? 'review' : 'diagnose');
@@ -464,6 +541,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       };
     }
     const playable = stage === 'play' && g.pos.turn === g.player && !promo && !saveError;
+    const hm = playable && hintPly === g.ply ? g.solution[g.ply] : undefined;
+    const hintShapes = hm && 'from' in hm ? [{ orig: makeSquare(hm.from) as Key, brush: 'yellow' }] : [];
     return {
       fen,
       orientation,
@@ -480,11 +559,18 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       },
       premovable: { enabled: false },
       animation: { enabled: true, duration: 200 },
+      drawable: { autoShapes: hintShapes },
     };
-  }, [fen, stage, promo, lastMove, calcPos, saveError]);
+  }, [fen, stage, promo, lastMove, calcPos, saveError, hintPly]);
 
   const th = themeByKey(pick.theme);
   const [placementNo] = useState(() => store.state.placement.length + 1);
+  // puzzle em andamento: sair pede confirmação (Train e o "voltar" do Android leem esta marca)
+  useEffect(() => {
+    store.puzzleActive = !practice && result === null && (stage === 'play' || stage === 'calc');
+  }, [stage, result]);
+  useEffect(() => () => void (store.puzzleActive = false), []);
+  const canHint = stage === 'play' && result === null && pick.phase !== 'placement' && game.current.pos.turn === game.current.player;
   // depois de um erro, a solução aparece no tabuleiro principal (diagnóstico e revisão)
   const showSolution = result === false && (stage === 'diagnose' || stage === 'review');
   // PC: dicas do tema no painel ao lado (não na Simulação/treino misto, que escondem o tema)
@@ -572,6 +658,16 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
         </div>
       )}
 
+      {practice && result === null && <div class="card notice small">Treino livre: refazendo um puzzle que você errou. Nada é gravado.</div>}
+      {canHint && (
+        <div class="row hint-row">
+          <button data-hint disabled={hintPly === game.current.ply} onClick={() => { hintUsed.current = true; setHintPly(game.current.ply); }}>
+            Dica <kbd class="desktop-only">H</kbd>
+          </button>
+          <span class="small muted">{hintUsed.current ? 'Com dica, este puzzle não conta e volta para revisão.' : 'Mostra a peça que deve se mover. Com dica, o puzzle não conta.'}</span>
+        </div>
+      )}
+
       {calcNote && stage === 'play' && <div class="card notice small">{calcNote}</div>}
       {saveError && (
         <div class="card bad small">
@@ -613,6 +709,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       {stage === 'review' && (
         <Review
           pick={pick} success={!!result} grade={calcResult.current?.grade ?? null} preconditions={th?.preconditions} onNext={onDone}
+          practice={practice} hinted={hintUsed.current}
           slow={!!result && clock.current.ms >= cutFor(pick.puzzle.len, s.progress?.start.cutMs ?? (s.settings.cutMs as number | undefined) ?? 20_000)}
           timeMs={clock.current.ms}
         />
@@ -623,23 +720,38 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   );
 }
 
-function Review({ pick, success, grade, preconditions, onNext, slow, timeMs }: {
+function Review({ pick, success, grade, preconditions, onNext, slow, timeMs, practice, hinted }: {
   pick: Pick; success: boolean; grade: string | null; preconditions?: string; onNext: () => void; slow: boolean; timeMs: number;
+  practice: boolean; hinted: boolean;
 }) {
   const sans = useMemo(() => solutionSan(pick.puzzle.fen, pick.puzzle.moves), [pick.puzzle.id]);
   const [excluded, setExcluded] = useState(false);
   const busyEx = useRef(false);
-  // opção "avançar sozinho após acertar" (preferência do aparelho)
+  // opção "avançar sozinho após acertar" (preferência do aparelho); qualquer toque ou tecla cancela
+  const [autoNext, setAutoNext] = useState(() => success && !hinted && getPrefs().autoNext);
   useEffect(() => {
-    if (!success || !getPrefs().autoNext) return;
-    const t = setTimeout(onNext, 1200);
-    return () => clearTimeout(t);
-  }, []);
+    if (!autoNext) return;
+    const t = setTimeout(onNext, 1500);
+    const cancel = (e: Event) => {
+      if (e.target instanceof HTMLElement && e.target.closest('[data-primary]')) return;
+      setAutoNext(false);
+    };
+    document.addEventListener('pointerdown', cancel, true);
+    document.addEventListener('keydown', cancel, true);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('pointerdown', cancel, true);
+      document.removeEventListener('keydown', cancel, true);
+    };
+  }, [autoNext]);
   return (
     <div class="card">
       <h3 class={success ? 'good' : 'bad'}>{success ? 'Correto!' : 'Solução'}</h3>
       {grade && <p class="small">Cálculo: <strong>{{ complete: 'linha completa', partial: 'parcial', wrong: 'lance errado' }[grade]}</strong></p>}
       {success && <p class="moves">{sans.join(' ')}</p>}
+      {success && hinted && !practice && <p class="small notice-text">Certo, com dica: não conta para a métrica nem para o rating, e volta para revisão.</p>}
+      {practice && <p class="small muted">Treino livre: nada foi gravado.</p>}
+      {autoNext && <p class="small muted">Indo para o próximo… (toque em qualquer lugar para ficar aqui)</p>}
       {slow && (
         <p class="small notice-text">Certo, mas em {Math.round(timeMs / 1000)}s: acima do corte de tempo, então não conta como rápido na métrica.</p>
       )}
@@ -654,7 +766,7 @@ function Review({ pick, success, grade, preconditions, onNext, slow, timeMs }: {
       </p>
       <div class="row">
         <button class="primary" data-primary onClick={onNext}>Próximo <kbd class="desktop-only">Enter</kbd></button>
-        {pick.theme !== 'mix' && (
+        {pick.theme !== 'mix' && !practice && (
           <button
             onClick={async () => {
               if (busyEx.current) return;
@@ -679,8 +791,10 @@ function Review({ pick, success, grade, preconditions, onNext, slow, timeMs }: {
 /** Captura (inclui en passant: peão mudando de coluna para casa vazia). */
 function isCapture(pos: PuzzleGame['pos'], m: Move): boolean {
   if (!('from' in m)) return false;
-  if (pos.board.occupied.has(m.to)) return true;
-  return pos.board.get(m.from)?.role === 'pawn' && (m.from & 7) !== (m.to & 7);
+  const mover = pos.board.get(m.from);
+  const target = pos.board.get(m.to);
+  if (target) return !!mover && target.color !== mover.color; // rei sobre a própria torre = roque
+  return mover?.role === 'pawn' && (m.from & 7) !== (m.to & 7);
 }
 
 /** Linha calculada em SAN numerada, a partir da posição jogável. */

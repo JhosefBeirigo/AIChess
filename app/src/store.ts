@@ -22,6 +22,8 @@ class Store {
   syncing = false;
   /** Sessão de treino aberta: a sincronização espera, para não refazer o estado no meio de um puzzle. */
   training = false;
+  /** há um puzzle em andamento no treino (sair pede confirmação) */
+  puzzleActive = false;
   syncMsg = '';
   private listeners = new Set<() => void>();
 

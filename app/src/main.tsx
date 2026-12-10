@@ -51,6 +51,13 @@ function App() {
         pushed.current = false;
         const v = view.current;
         let rest: boolean;
+        if (v.training && store.puzzleActive) {
+          // puzzle em andamento: mantém a sessão e pede confirmação (o Train mostra a pergunta)
+          history.pushState({ aichess: 1 }, '');
+          pushed.current = true;
+          dispatchEvent(new Event('aichess:exit-request'));
+          return;
+        }
         if (v.training) {
           setTraining(false);
           rest = !!v.theme || v.guideOverlay || v.tab !== 'today';

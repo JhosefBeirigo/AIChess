@@ -20,5 +20,9 @@ export function getPrefs(): Prefs {
 }
 
 export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
-  localStorage.setItem(KEY, JSON.stringify({ ...getPrefs(), [key]: value }));
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...getPrefs(), [key]: value }));
+  } catch {
+    /* armazenamento indisponível: a preferência vale só até fechar */
+  }
 }

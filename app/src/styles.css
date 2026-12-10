@@ -65,6 +65,8 @@ nav button.on { color: var(--accent); }
 .tips li { margin: 4px 0; }
 .desktop-block { display: none; }
 .board-area { position: relative; }
+/* tabuleiro do treino: o navegador não faz zoom/rolagem ao desenhar setas com dois dedos */
+.board-area .board-wrap { touch-action: none; }
 .board-area.sandbox { outline: 3px dashed var(--accent); outline-offset: 3px; border-radius: 2px; }
 .board-wrap { width: 100%; aspect-ratio: 1; }
 .board-wrap .cg-wrap { width: 100%; height: 100%; }
@@ -140,3 +142,14 @@ kbd { font: 0.75rem ui-monospace, monospace; border: 1px solid var(--line); bord
   .solution-board { max-width: 420px; margin: 8px auto; }
   .solution-main .solution-board { max-width: none; margin: 0; }
 }
+
+/* diálogo de confirmação */
+.modal-backdrop { position: fixed; inset: 0; background: #000b; display: grid; place-items: center; z-index: 50; padding: 16px; }
+.modal { max-width: 420px; width: 100%; }
+.hint-row { align-items: center; flex-wrap: nowrap; }
+.hint-row button { flex: none; }
+/* resumo da semana */
+.week-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.week-grid div { display: grid; }
+.week-grid strong { font-size: 1.3rem; }
+.week-grid span { color: var(--muted); font-size: 0.85rem; }

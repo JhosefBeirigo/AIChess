@@ -51,6 +51,9 @@ export function Board({ config, onApi }: { config: Config; onApi?: (api: Api) =>
 /** Celular: um dedo parado fora do tabuleiro + outro arrastando no tabuleiro desenha uma seta. */
 function twoFingerDrawing(wrap: HTMLElement, getApi: () => Api | null): () => void {
   let cur: { id: number; orig: Key; dest?: Key } | null = null;
+  // tabuleiro só de análise (solução, exemplos): um dedo rola a página; um toque curto apaga as setas
+  let tap: { id: number; x: number; y: number } | null = null;
+  const analysisOnly = (cg: Api) => !cg.state.draggable.enabled && !cg.state.selectable.enabled;
 
   const keyAt = (x: number, y: number): Key | undefined => {
     const cg = getApi();
@@ -71,7 +74,17 @@ function twoFingerDrawing(wrap: HTMLElement, getApi: () => Api | null): () => vo
 
   const onStart = (e: TouchEvent) => {
     const cg = getApi();
-    if (cur || !cg || cg.state.viewOnly || e.touches.length < 2) return;
+    if (cur || !cg || cg.state.viewOnly) return;
+    if (e.touches.length < 2) {
+      if (analysisOnly(cg)) {
+        // o chessground cancelaria a rolagem ao tocar perto de uma peça; aqui não há o que mover
+        e.stopPropagation();
+        const t = e.changedTouches[0];
+        tap = { id: t.identifier, x: t.clientX, y: t.clientY };
+      }
+      return;
+    }
+    tap = null;
     // pelo menos um dedo fora do tabuleiro (a "âncora") e o novo dedo dentro dele
     if (![...e.touches].some((t) => !wrap.contains(t.target as Node))) return;
     const t = [...e.changedTouches].find((x) => wrap.contains(x.target as Node));
@@ -95,6 +108,11 @@ function twoFingerDrawing(wrap: HTMLElement, getApi: () => Api | null): () => vo
     }
   };
   const onEnd = (e: TouchEvent) => {
+    const tt = tap && find(e.changedTouches, tap.id);
+    if (tap && tt) {
+      if (e.type === 'touchend' && Math.hypot(tt.clientX - tap.x, tt.clientY - tap.y) < 10) getApi()?.setShapes([]);
+      tap = null;
+    }
     const t = cur && find(e.changedTouches, cur.id);
     if (!cur || !t) return;
     e.preventDefault();
