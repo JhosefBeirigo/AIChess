@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+.pytest_cache/
+*.csv
+*.csv.zst
+packs.zip
+app/public/packs/
+.claude/settings.local.json

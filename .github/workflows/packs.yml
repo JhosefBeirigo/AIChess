@@ -1,0 +1,87 @@
+name: packs
+
+# Regera os pacotes de puzzles quando o Lichess publica uma base nova (§4.1).
+on:
+  schedule:
+    - cron: '17 6 3 * *' # mensal, dia 3
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Regerar mesmo sem base nova'
+        type: boolean
+        default: false
+
+concurrency: packs
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      published: ${{ steps.check.outputs.new }}
+    env:
+      DB_URL: https://database.lichess.org/lichess_db_puzzle.csv.zst
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: check
+        name: Comparar a data da base com a última Release
+        run: |
+          set -euo pipefail
+          modified=$(curl -sfI "$DB_URL" | tr -d '\r' | awk -F': ' 'tolower($1)=="last-modified"{print $2}')
+          if [ -n "$modified" ]; then
+            date=$(date -u -d "$modified" +%Y-%m-%d)
+          else
+            # plano B: hash do arquivo baixado
+            curl -sfL -o db.csv.zst "$DB_URL"
+            date="$(date -u +%Y-%m-%d)-$(sha256sum db.csv.zst | cut -c1-8)"
+          fi
+          tag="packs-$date"
+          echo "date=$date" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          latest=$(gh release list --limit 50 --json tagName -q '[.[].tagName | select(startswith("packs-"))] | sort | last // ""')
+          if [ "$latest" = "$tag" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "Sem base nova ($tag)."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.check.outputs.new == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+
+      - if: steps.check.outputs.new == 'true'
+        name: Gerar pacotes
+        run: |
+          set -euo pipefail
+          pip install -r tools/requirements.txt
+          python -m pytest -q tools
+          [ -f db.csv.zst ] || curl -sfL -o db.csv.zst "$DB_URL"
+          python tools/build_packs.py db.csv.zst --version "${{ steps.check.outputs.date }}" --out packs 2> build.log || { cat build.log; exit 1; }
+          grep -E "ALERTA|aviso" build.log || true
+          (cd packs && zip -q -9 ../packs.zip ./*.json)
+
+      - if: steps.check.outputs.new == 'true'
+        name: Publicar Release
+        run: |
+          tag="${{ steps.check.outputs.tag }}"
+          gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" packs.zip build.log \
+            --title "Pacotes de puzzles ${{ steps.check.outputs.date }}" \
+            --notes "Base de puzzles do Lichess (CC0) de ${{ steps.check.outputs.date }}." \
+            --latest=false
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.published == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy.yml

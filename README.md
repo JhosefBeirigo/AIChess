@@ -1,0 +1,44 @@
+# AIChess
+
+Treino de táticas de xadrez com currículo (Steps + chess.com), métrica de avanço, revisão espaçada (Leitner) e Woodpecker. Puzzles da base CC0 do [Lichess](https://database.lichess.org/). PWA que funciona offline no celular e no PC; o progresso fica só no dispositivo.
+
+A especificação completa está em [projeto-assistente-puzzles.md](projeto-assistente-puzzles.md) (as seções citadas no código, como §3.2, referem-se a ela).
+
+## Estrutura
+
+```
+tools/build_packs.py     gera os pacotes de puzzles a partir do CSV do Lichess (§4.3)
+app/src/core/            regras puras e testadas: currículo, fold dos eventos, avanço, seletor, jogada
+app/src/data/            IndexedDB (log de eventos) e carregamento dos pacotes
+app/src/ui/              telas (Preact + chessground)
+.github/workflows/       packs.yml (mensal: Release packs-AAAA-MM-DD) e deploy.yml (GitHub Pages)
+```
+
+## Desenvolvimento
+
+Requer Node 24 (`mise install`) e Python 3.11+.
+
+```sh
+# pacotes de puzzles (≈ 300 MB de download, ≈ 2 min)
+curl -LO https://database.lichess.org/lichess_db_puzzle.csv.zst
+python -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
+.venv/bin/python tools/build_packs.py lichess_db_puzzle.csv.zst --version 2026-12-01 --out app/public/packs
+
+# app
+cd app && npm ci
+npm test          # testes do núcleo
+npm run dev       # http://localhost:5173
+```
+
+Testes do pipeline: `.venv/bin/pytest tools`.
+
+## Publicação
+
+1. O repositório precisa ser **público** (GitHub Pages grátis; a licença GPL do chessground/chessops exige oferecer o código).
+2. Em *Settings → Pages*, escolha **GitHub Actions** como fonte.
+3. Rode o workflow **packs** manualmente uma vez. Ele cria a Release `packs-…` e chama o deploy.
+4. Depois disso, todo push na `main` publica o app, e o cron mensal atualiza os pacotes quando o Lichess publica uma base nova.
+
+## Licença
+
+GPL-3.0-or-later. Puzzles: Lichess, CC0.

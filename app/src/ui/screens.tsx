@@ -1,0 +1,297 @@
+// Telas: Hoje, Progresso, Woodpecker, Configurações e card de tema (§3.9).
+import { useState } from 'preact/hooks';
+import { currentMetric, proposedCut, requiredDays } from '../core/advance';
+import { phaseDays, THEMES, themeByKey, themeName, type Theme } from '../core/curriculum';
+import { dayQuotaMet, QUOTA, inSimulation, woodpeckerDue, type State } from '../core/fold';
+import { dueCards, pauseDays } from '../core/selector';
+import { dayOf, tzOffsetNow } from '../core/rules';
+import { exportBackup, type Backup } from '../data/db';
+import { store, useStore } from '../store';
+import type { SettingKey } from '../core/types';
+
+const PHASE: Record<string, string> = { immersion: 'Imersão', deepening: 'Aprofundamento', consolidation: 'Consolidação' };
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const todayNum = () => dayOf(Date.now(), tzOffsetNow());
+
+function quotaText(s: State): string {
+  const p = s.progress!;
+  if (s.lastDayCounted === todayNum() || dayQuotaMet(p)) return 'cota de hoje cumprida';
+  if (p.phase === 'immersion') return `${p.count.quota}/${QUOTA.immersion} primeiras tentativas`;
+  if (p.phase === 'deepening') return `${p.count.quota}/${QUOTA.deepening} primeiras tentativas`;
+  return `reteste ${p.count.retest}/${QUOTA.retest} · tema fraco ${p.count.weak}/${QUOTA.weak}`;
+}
+
+export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: string) => void }) {
+  const st = useStore();
+  const s = st.state;
+  const [rating, setRating] = useState('');
+  const due = dueCards(s, todayNum()).length;
+  const cut = proposedCut(s);
+  const lastBackup = s.settings.lastBackup as number | undefined;
+  const backupOld = st.events.length > 50 && (!lastBackup || Date.now() - lastBackup > 7 * 86_400_000);
+
+  if (!s.ratingKnown)
+    return (
+      <div class="stack">
+        <div class="card">
+          <h2>Bem-vindo ao AIChess</h2>
+          <p>Para calibrar a dificuldade, informe seu rating de <strong>puzzles</strong> do Lichess (não o de partidas) ou faça o nivelamento com 20 puzzles.</p>
+          <div class="row">
+            <input type="number" inputMode="numeric" min={400} max={3200} placeholder="Ex.: 1500" value={rating}
+              onInput={(e) => setRating((e.target as HTMLInputElement).value)} />
+            <button class="primary" disabled={!(+rating >= 400 && +rating <= 3200)}
+              onClick={async () => { await store.emit({ type: 'settingSet', payload: { key: 'rating', value: Math.round(+rating) } }); await store.runAuto(); }}>
+              Salvar
+            </button>
+          </div>
+          <p class="muted small">ou</p>
+          <button onClick={onTrain}>Fazer o nivelamento ({s.placement.length}/20)</button>
+        </div>
+      </div>
+    );
+
+  const p = s.progress;
+  const wp = s.woodpecker;
+  return (
+    <div class="stack">
+      {cut && (
+        <div class="card notice">
+          <p>No Bloco 0, 80% dos seus acertos levaram até {cut / 1000}s. Ajustar o corte de tempo de 20s para {cut / 1000}s (×1,5 em puzzles de 2 lances)?</p>
+          <button onClick={() => store.emit({ type: 'settingSet', payload: { key: 'cutMs', value: cut } })}>Ajustar</button>
+          <button class="ghost" onClick={() => store.emit({ type: 'settingSet', payload: { key: 'cutMs', value: 20_000 } })}>Manter 20s</button>
+        </div>
+      )}
+      {backupOld && <div class="card notice small">Seu último backup tem mais de 7 dias. Exporte em Configurações, principalmente se usa outro aparelho.</div>}
+
+      <div class="card hero">
+        {p ? (
+          <>
+            <div class="muted small">Bloco {themeByKey(p.start.theme)!.block} · tema {p.index + 1}/{THEMES.length}{p.start.cycle === 2 ? ' · ciclo repetido' : ''}</div>
+            <h2 class="link" onClick={() => onTheme(p.start.theme)}>{themeName(p.start.theme)}</h2>
+            <p>{PHASE[p.phase]} · dia {Math.min(p.daysDone + 1, requiredDays(p))}/{requiredDays(p)}{p.extensions ? ` (+${p.extensions} extensão)` : ''}</p>
+            <p class="small">{quotaText(s)}</p>
+          </>
+        ) : wp ? (
+          <>
+            <div class="muted small">Bloco {wp.block}</div>
+            <h2>Woodpecker</h2>
+            <p>Ciclo {wp.cycles.length + 1} · {wp.current.size}/{wp.puzzles.length} resolvidos</p>
+          </>
+        ) : inSimulation(s) ? (
+          <>
+            <h2>Fase de Simulação</h2>
+            <p>Treino misto dos temas estudados, sem mostrar o tema.</p>
+          </>
+        ) : (
+          <p>Preparando o próximo tema…</p>
+        )}
+        <p class="small muted">Revisões pendentes: {due} · R = {Math.round(s.R)}</p>
+        {s.progress && pauseDays(s, todayNum()) > 2 && <p class="small">Você ficou mais de 2 dias fora: a sessão começa com 15 min de revisão do tema.</p>}
+        <button class="primary big" onClick={onTrain}>Começar sessão</button>
+      </div>
+      {woodpeckerDue(s) !== null && !wp && <p class="muted small">Woodpecker do bloco em preparação.</p>}
+    </div>
+  );
+}
+
+export function ThemeCard({ theme, onBack }: { theme: string; onBack: () => void }) {
+  const s = useStore().state;
+  const th = themeByKey(theme)!;
+  const examples = (store.packs[theme] ?? []).filter((p) => p.prof.includes('B')).slice(0, 3);
+  const nominal = phaseDays(th.days);
+  return (
+    <div class="stack">
+      <button class="ghost" onClick={onBack}>← Voltar</button>
+      <div class="card">
+        <h2>{themeName(theme)}</h2>
+        <p><strong>Pré-condições:</strong> {th.preconditions}</p>
+        <p class="small">{th.days} dias: Imersão {nominal.immersion}{nominal.deepening ? `, Aprofundamento ${nominal.deepening}` : ''}, Consolidação {nominal.consolidation}.</p>
+        <Coverage s={s} theme={theme} />
+        {examples.length > 0 && (
+          <p class="small">Exemplos-modelo: {examples.map((p) => (
+            <a href={`https://lichess.org/training/${p.id}`} target="_blank" rel="noopener">{p.id} ({p.rating}) </a>
+          ))}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Coverage({ s, theme }: { s: State; theme: string }) {
+  const h = s.history[theme] ?? [];
+  if (!h.length) return <p class="muted small">Sem tentativas ainda.</p>;
+  const pieces = ['P', 'N', 'B', 'R', 'Q', 'K'];
+  const sectors = [['q', 'a–c'], ['c', 'd–e'], ['k', 'f–h']];
+  const n = (pc: string, sec: string) => h.filter((a) => a.v[0] === pc && a.v[1] === sec).length;
+  return (
+    <table class="cover">
+      <thead><tr><th />{sectors.map(([, l]) => <th>{l}</th>)}</tr></thead>
+      <tbody>
+        {pieces.map((pc) => (
+          <tr><th>{pc}</th>{sectors.map(([k]) => <td class={n(pc, k) ? '' : 'muted'}>{n(pc, k)}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Spark({ points }: { points: number[] }) {
+  if (points.length < 2) return null;
+  const lo = Math.min(...points), hi = Math.max(...points), span = hi - lo || 1;
+  const d = points.map((y, i) => `${(i / (points.length - 1)) * 300},${60 - ((y - lo) / span) * 56 - 2}`).join(' ');
+  return (
+    <svg viewBox="0 0 300 60" class="spark" role="img" aria-label="Evolução de R">
+      <polyline points={d} fill="none" stroke="currentColor" stroke-width="2" />
+      <text x="2" y="10" class="small">{Math.round(hi)}</text>
+      <text x="2" y="58" class="small">{Math.round(lo)}</text>
+    </svg>
+  );
+}
+
+const ERR_LABEL: Record<string, string> = {
+  visualization: 'Visualização', unknownPattern: 'Padrão desconhecido', defenseIgnored: 'Defesa ignorada', rush: 'Pressa',
+};
+
+export function Progress({ onTheme }: { onTheme: (k: string) => void }) {
+  const s = useStore().state;
+  const row = (t: Theme, i: number) => {
+    const done = s.done[t.key];
+    const active = s.progress?.start.theme === t.key;
+    const h = s.history[t.key] ?? [];
+    const m = active ? currentMetric(s.progress!) : null;
+    return (
+      <tr class={active ? 'active' : ''} onClick={() => onTheme(t.key)}>
+        <td>{i + 1}</td>
+        <td>{t.label}<div class="muted small">{t.key}</div></td>
+        <td>{done ? (done.pending ? <span class="bad">pendente</span> : <span class="good">ok</span>) : active ? PHASE[s.progress!.phase] : ''}</td>
+        <td>{s.rt[t.key] ? Math.round(s.rt[t.key]) : ''}</td>
+        <td>{m && m.n ? `${pct(m.accuracy)} · ${pct(m.fastRate)} rápidos (${m.n})` : h.length ? `${pct(h.filter((a) => a.success).length / h.length)} (${h.length})` : ''}</td>
+      </tr>
+    );
+  };
+  const total = Object.values(s.categories).reduce((a, b) => a + b, 0);
+  return (
+    <div class="stack">
+      <div class="card">
+        <h2>R = {Math.round(s.R)}</h2>
+        <Spark points={s.ratingHistory.map((r) => r.R)} />
+        <p class="small muted">{s.daysStudied.size} dias de estudo · {[...s.seen.keys()].length} puzzles vistos</p>
+      </div>
+      <div class="card">
+        <h3>Temas</h3>
+        <table class="themes">
+          <thead><tr><th>#</th><th>Tema</th><th>Status</th><th>R_t</th><th>Métrica (acerto · rapidez)</th></tr></thead>
+          <tbody>{THEMES.map(row)}</tbody>
+        </table>
+        {s.progress && (() => {
+          const m = currentMetric(s.progress);
+          return m.n ? (
+            <p class="small">Bloco atual: acerto {m.correct}/{m.n} {m.accuracyOk ? '✓' : '✗'} · rápidos {m.fast}/{m.correct} {m.timeOk ? '✓' : '✗'} (meta {pct(s.progress.start.goal)}{s.progress.start.goal < 0.9 ? ', ajustada' : ''}; corte {s.progress.start.cutMs / 1000}s)</p>
+          ) : null;
+        })()}
+      </div>
+      <div class="card">
+        <h3>Erros por categoria</h3>
+        {total ? Object.entries(s.categories).map(([k, n]) => (
+          <div class="bar"><span>{ERR_LABEL[k]}</span><div><i style={{ width: pct(n / total) }} /></div><span>{n}</span></div>
+        )) : <p class="muted small">Nenhum erro diagnosticado ainda.</p>}
+      </div>
+    </div>
+  );
+}
+
+export function WoodpeckerView() {
+  const s = useStore().state;
+  const w = s.woodpecker;
+  if (!w)
+    return (
+      <div class="card">
+        <h2>Woodpecker</h2>
+        <p class="muted">Um conjunto fixo de 80 puzzles é criado ao fim de cada bloco (1 a 4) e resolvido em ciclos cada vez mais rápidos.</p>
+        <p class="small">Blocos concluídos: {[...s.blocksDone].sort().join(', ') || 'nenhum'}</p>
+      </div>
+    );
+  const fmt = (ms: number) => `${Math.floor(ms / 60000)}min ${Math.round((ms % 60000) / 1000)}s`;
+  const last = w.cycles.at(-1);
+  const curMs = [...w.current.values()].reduce((t, r) => t + r.timeMs + (r.success ? 0 : 30_000), 0);
+  return (
+    <div class="card">
+      <h2>Woodpecker · Bloco {w.block}</h2>
+      <p>Ciclo {w.cycles.length + 1}: {w.current.size}/{w.puzzles.length} · {fmt(curMs)}</p>
+      {last && <p>Meta do ciclo: ≤ {fmt(last.totalMs / 2)}</p>}
+      <table class="themes">
+        <thead><tr><th>Ciclo</th><th>Tempo</th><th>Acerto</th><th>Sessão única</th></tr></thead>
+        <tbody>
+          {w.cycles.map((c, i) => (
+            <tr><td>{i + 1}</td><td>{fmt(c.totalMs)}</td><td>{pct(c.correct / w.puzzles.length)}</td><td>{c.singleSession ? 'sim' : 'não'}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Settings() {
+  const st = useStore();
+  const s = st.state;
+  const [msg, setMsg] = useState('');
+  const set = (key: SettingKey, value: number | boolean) =>
+    store.emit({ type: 'settingSet', payload: { key, value } });
+
+  const doExport = async () => {
+    const b = await exportBackup();
+    const blob = new Blob([JSON.stringify(b)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `aichess-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    await set('lastBackup', Date.now());
+    setMsg(`Exportados ${b.events.length} eventos e ${b.puzzles.length} puzzles.`);
+  };
+  const doImport = async (file: File) => {
+    try {
+      const added = await store.importBackup(JSON.parse(await file.text()) as Backup);
+      setMsg(`Importação concluída: ${added} eventos novos.`);
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+
+  return (
+    <div class="stack">
+      <div class="card">
+        <h3>Rating (R)</h3>
+        <p class="small muted">Atual: {Math.round(s.R)}. Mudar R afeta só temas ainda não iniciados.</p>
+        <form class="row" onSubmit={(e) => { e.preventDefault(); const v = +(e.currentTarget.elements.namedItem('r') as HTMLInputElement).value; if (v >= 400) set('rating', Math.round(v)); }}>
+          <input name="r" type="number" min={400} max={3200} placeholder={String(Math.round(s.R))} />
+          <button>Definir</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Sessão</h3>
+        <label class="row">Teto da sessão (min)
+          <select value={String(s.settings.ceilingMin ?? 60)} onChange={(e) => set('ceilingMin', +(e.target as HTMLSelectElement).value)}>
+            {[45, 60, 75, 90].map((m) => <option value={m}>{m}</option>)}
+          </select>
+        </label>
+        <label class="row"><input type="checkbox" checked={s.settings.calcInImmersion === true} onChange={(e) => set('calcInImmersion', (e.target as HTMLInputElement).checked)} /> Modo "calcule antes de mover" também na Imersão</label>
+        <label class="row"><input type="checkbox" checked={s.settings.showReminder !== false} onChange={(e) => set('showReminder', (e.target as HTMLInputElement).checked)} /> Mostrar lembrete Xeques · Capturas · Ameaças</label>
+        <p class="small muted">Corte de tempo: {((s.settings.cutMs as number | undefined) ?? 20_000) / 1000}s (1 lance) · ×1,5 para 2 lances</p>
+      </div>
+      <div class="card">
+        <h3>Backup e sincronização</h3>
+        <p class="small muted">Exporte num aparelho e importe no outro. A importação une os dois históricos.</p>
+        <div class="row">
+          <button onClick={doExport}>Exportar</button>
+          <label class="button">Importar<input type="file" accept="application/json" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) doImport(f); }} /></label>
+        </div>
+        {msg && <p class="small">{msg}</p>}
+      </div>
+      <div class="card small muted">
+        <p>Base de puzzles do Lichess (CC0) de {st.manifest?.dbDate ?? '—'}.</p>
+        <p>AIChess é software livre (GPL-3.0). <a href="https://github.com/JhosefBeirigo/AIChess" target="_blank" rel="noopener">Código-fonte</a>. Tabuleiro chessground e regras chessops, do Lichess.</p>
+      </div>
+    </div>
+  );
+}
