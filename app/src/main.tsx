@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { store, useStore } from './store';
 import { Progress, Settings, ThemeCard, Today, WoodpeckerView } from './ui/screens';
 import { Train } from './ui/Train';
+import { MethodGuide } from './ui/learn';
 import './styles.css';
 import { applyBoardTheme } from './ui/boardTheme';
 
@@ -37,6 +38,7 @@ function App() {
   const [tab, setTab] = useState<Tab>('today');
   const [training, setTraining] = useState(false);
   const [theme, setTheme] = useState<string | null>(null);
+  const [guide, setGuide] = useState(() => !localStorage.getItem('aichess.onboarded'));
 
   useEffect(() => {
     store.init();
@@ -45,6 +47,15 @@ function App() {
   if (isIOS() && !standalone()) return <main><InstallIOS /></main>;
   if (!st.ready) return <main class="center muted">Carregando…</main>;
   if (st.error) return <main><div class="card bad">Erro: {st.error}</div></main>;
+  if (guide)
+    return (
+      <main>
+        <MethodGuide
+          doneLabel={st.state.ratingKnown ? 'Fechar' : 'Começar'}
+          onDone={() => { localStorage.setItem('aichess.onboarded', '1'); setGuide(false); }}
+        />
+      </main>
+    );
   if (training) return <main><Train onExit={() => setTraining(false)} /></main>;
 
   const openTheme = async (k: string) => {
@@ -64,7 +75,7 @@ function App() {
         ) : tab === 'woodpecker' ? (
           <WoodpeckerView />
         ) : (
-          <Settings />
+          <Settings onGuide={() => setGuide(true)} />
         )}
       </main>
       <nav>

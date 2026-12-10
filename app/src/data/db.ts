@@ -56,7 +56,7 @@ export async function exportBackup(): Promise<Backup> {
 
 const EVENT_TYPES = new Set([
   'attempt', 'errorTagged', 'settingSet', 'placementDone', 'woodpeckerCreated',
-  'woodpeckerCycleDone', 'puzzleExcluded', 'themeStarted', 'phaseDecision',
+  'woodpeckerCycleDone', 'puzzleExcluded', 'themeStarted', 'phaseDecision', 'introSeen',
 ]);
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);

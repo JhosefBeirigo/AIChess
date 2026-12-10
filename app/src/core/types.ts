@@ -48,6 +48,7 @@ export interface AttemptPayload {
   calcMode: boolean;
   timeMs: number;
   calcMs: number;
+  calcGrade?: 'complete' | 'partial' | 'wrong'; // linha calculada no tabuleiro
   success: boolean;
   wrongMoveIdx: number | null;
   puzzleRating: number;
@@ -97,7 +98,8 @@ export type EventBody =
     }
   | { type: 'puzzleExcluded'; payload: { puzzleId: string; reason: string } }
   | { type: 'themeStarted'; payload: ThemeStarted }
-  | { type: 'phaseDecision'; payload: PhaseDecision };
+  | { type: 'phaseDecision'; payload: PhaseDecision }
+  | { type: 'introSeen'; payload: { key: string; exampleIds: string[] } };
 
 export type AppEvent = { id: string; deviceId: string; ts: number } & EventBody;
 

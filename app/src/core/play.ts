@@ -83,6 +83,47 @@ export function gradeLine(fen: string, moves: string, typed: string): 'complete'
   return matched >= g.solution.length - 1 ? 'complete' : 'partial';
 }
 
+export interface CalcResult {
+  outcome: MoveResult; // 'wrong' = falha; 'solved' = acerto; 'continue' = segue ao vivo
+  grade: 'complete' | 'partial' | 'wrong';
+  applied: number; // lances da linha aplicados
+  /** A defesa prevista diferiu da principal: não reprova, a linha para ali. */
+  miss?: { predicted: string; actual: string };
+  lastMove?: Move;
+}
+
+/**
+ * Aplica a linha calculada (lances dos dois lados) ao puzzle, como se o jogador a jogasse:
+ * - lance do jogador fora da solução (e sem mate) = falha, igual ao jogo ao vivo;
+ * - resposta do adversário prevista diferente da principal NÃO reprova: a defesa principal é
+ *   jogada e o puzzle continua ao vivo a partir dali (cálculo "parcial").
+ */
+export function applyCalculatedLine(g: PuzzleGame, line: Move[]): CalcResult {
+  let lastMove: Move | undefined;
+  for (let i = 0; i < line.length; i++) {
+    const m = line[i];
+    if (g.pos.turn === g.player) {
+      const r = playUser(g, m);
+      lastMove = m;
+      if (r === 'wrong') return { outcome: 'wrong', grade: 'wrong', applied: i, lastMove };
+      if (r === 'solved') return { outcome: 'solved', grade: 'complete', applied: i + 1, lastMove };
+    } else {
+      const expected = g.solution[g.ply];
+      if (uciOf(g.pos, m) === uciOf(g.pos, expected)) {
+        playOpponent(g);
+        lastMove = expected;
+        continue;
+      }
+      const miss = { predicted: makeSan(g.pos, m), actual: makeSan(g.pos, expected) };
+      playOpponent(g);
+      return { outcome: 'continue', grade: 'partial', applied: i, miss, lastMove: expected };
+    }
+  }
+  // linha terminou antes do fim: responde pelo adversário, se for a vez dele, e segue ao vivo
+  const reply = playOpponent(g);
+  return { outcome: 'continue', grade: line.length ? 'partial' : 'wrong', applied: line.length, lastMove: reply ?? lastMove };
+}
+
 export const asNormal = (from: number, to: number, promotion?: NormalMove['promotion']): NormalMove => ({
   from,
   to,

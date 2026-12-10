@@ -8,6 +8,7 @@ import type { Packs } from './core/selector';
 import type { AppEvent, EventBody, Manifest, Puzzle } from './core/types';
 import * as db from './data/db';
 import { loadManifest, loadPack } from './data/packs';
+import { getSyncConfig, setSyncConfig, syncNow, type SyncResult } from './data/sync';
 
 class Store {
   events: AppEvent[] = [];
@@ -18,6 +19,8 @@ class Store {
   error: string | null = null;
   ready = false;
   private lastTs = 0;
+  syncing = false;
+  syncMsg = '';
   private listeners = new Set<() => void>();
 
   subscribe(fn: () => void) {
@@ -43,6 +46,29 @@ class Store {
     }
     this.ready = true;
     this.notify();
+    this.sync().catch(() => {});
+  }
+
+  /** Sincroniza com o Gist, se configurado. Erros ficam em `syncMsg` (não interrompem o treino). */
+  async sync(): Promise<SyncResult | null> {
+    const cfg = getSyncConfig();
+    if (this.syncing || !cfg?.token) return null;
+    this.syncing = true;
+    this.syncMsg = 'Sincronizando…';
+    this.notify();
+    try {
+      const r = await syncNow((b) => this.importBackup(b));
+      this.syncMsg = r.added ? `Sincronizado: ${r.added} eventos novos de outro aparelho.` : 'Sincronizado.';
+      return r;
+    } catch (e) {
+      const msg = (e as Error).message;
+      setSyncConfig({ ...cfg, lastError: msg });
+      this.syncMsg = `Falha na sincronização: ${msg}`;
+      throw e;
+    } finally {
+      this.syncing = false;
+      this.notify();
+    }
   }
 
   /**

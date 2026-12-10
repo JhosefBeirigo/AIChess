@@ -1,12 +1,14 @@
 // Telas: Hoje, Progresso, Woodpecker, Configurações e card de tema (§3.9).
 import { useState } from 'preact/hooks';
 import { currentMetric, proposedCut, requiredDays } from '../core/advance';
-import { phaseDays, THEMES, themeByKey, themeName, type Theme } from '../core/curriculum';
-import { dayQuotaMet, QUOTA, inSimulation, woodpeckerDue, type State } from '../core/fold';
+import { THEMES, themeByKey, themeName, type Theme } from '../core/curriculum';
+import { dayQuotaMet, QUOTA, inSimulation, pendingIntro, woodpeckerDue, type State } from '../core/fold';
+import { ThemeStudy } from './learn';
 import { dueCards, pauseDays } from '../core/selector';
 import { dayOf, tzOffsetNow } from '../core/rules';
 import { exportBackup, type Backup } from '../data/db';
 import { fetchPuzzleRating, type LichessPuzzleRating } from '../data/lichess';
+import { getSyncConfig, setSyncConfig, TOKEN_URL } from '../data/sync';
 import { applyBoardTheme, BOARD_THEMES, boardThemeKey } from './boardTheme';
 import { store, useStore } from '../store';
 import type { SettingKey } from '../core/types';
@@ -30,7 +32,9 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
   const due = dueCards(s, todayNum()).length;
   const cut = proposedCut(s);
   const lastBackup = s.settings.lastBackup as number | undefined;
-  const backupOld = st.events.length > 50 && (!lastBackup || Date.now() - lastBackup > 7 * 86_400_000);
+  const sync = getSyncConfig();
+  const synced = !!sync?.lastSync && Date.now() - sync.lastSync < 7 * 86_400_000;
+  const backupOld = !synced && st.events.length > 50 && (!lastBackup || Date.now() - lastBackup > 7 * 86_400_000);
 
   if (!s.ratingKnown)
     return (
@@ -59,7 +63,8 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
   return (
     <div class="stack">
       {cut && <CutCard />}
-      {backupOld && <div class="card notice small">Seu último backup tem mais de 7 dias. Exporte em Configurações, principalmente se usa outro aparelho.</div>}
+      {backupOld && <div class="card notice small">Seu último backup tem mais de 7 dias. Ative a sincronização ou exporte em Config., principalmente se usa outro aparelho.</div>}
+      {sync?.lastError && <div class="card notice small bad">Sincronização: {sync.lastError}</div>}
 
       <div class="card hero">
         {p ? (
@@ -85,7 +90,7 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
         )}
         <p class="small muted">Revisões pendentes: {due} · R = {Math.round(s.R)}</p>
         {s.progress && pauseDays(s, todayNum()) > 2 && <p class="small">Você ficou mais de 2 dias fora: a sessão começa com 15 min de revisão do tema.</p>}
-        <button class="primary big" onClick={onTrain}>Começar sessão</button>
+        <button class="primary big" onClick={onTrain}>{pendingIntro(s) ? 'Conhecer o novo tema' : 'Começar sessão'}</button>
       </div>
       {woodpeckerDue(s) !== null && !wp && <p class="muted small">Woodpecker do bloco em preparação.</p>}
     </div>
@@ -137,6 +142,59 @@ function LichessImport() {
   );
 }
 
+function SyncCard() {
+  const st = useStore();
+  const [token, setToken] = useState('');
+  const [msg, setMsg] = useState('');
+  const cfg = getSyncConfig();
+  const run = async () => {
+    setMsg('');
+    try {
+      await st.sync();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  const connect = async () => {
+    setSyncConfig({ token: token.trim() });
+    setToken('');
+    await run();
+    if (getSyncConfig()?.lastError && !getSyncConfig()?.lastSync) setSyncConfig(null);
+  };
+  if (!cfg?.token)
+    return (
+      <div class="card">
+        <h3>Sincronizar entre aparelhos</h3>
+        <p class="small">O progresso fica guardado num <strong>Gist secreto</strong> da sua conta do GitHub. Cada aparelho une o que tem com o que está lá, então dá para treinar no celular e no PC, até offline, e sincronizar depois.</p>
+        <ol class="small">
+          <li><a href={TOKEN_URL} target="_blank" rel="noopener">Crie um token no GitHub</a> só com a permissão <code>gist</code> (o link já vem preenchido). Escolha a validade que preferir.</li>
+          <li>Cole o token abaixo e conecte. Nos outros aparelhos, faça o mesmo com o mesmo token: o app encontra o Gist sozinho.</li>
+        </ol>
+        <form class="row" onSubmit={(e) => { e.preventDefault(); connect(); }}>
+          <input type="password" autocomplete="off" placeholder="Token do GitHub" value={token} onInput={(e) => setToken((e.target as HTMLInputElement).value)} />
+          <button class="primary" disabled={!token.trim() || st.syncing}>Conectar</button>
+        </form>
+        <p class="small muted">O token fica salvo só neste aparelho e não vai para o Gist nem para o backup. O app sincroniza ao abrir e ao terminar cada sessão.</p>
+        {(msg || st.syncMsg) && <p class="small">{msg || st.syncMsg}</p>}
+      </div>
+    );
+  return (
+    <div class="card">
+      <h3>Sincronizar entre aparelhos</h3>
+      <p class="small">
+        Conectado.{' '}
+        {cfg.lastSync ? `Última sincronização: ${new Date(cfg.lastSync).toLocaleString('pt-BR')}.` : 'Ainda não sincronizou.'}
+        {cfg.gistId && <> <a href={`https://gist.github.com/${cfg.gistId}`} target="_blank" rel="noopener">Ver o Gist</a>.</>}
+      </p>
+      <div class="row">
+        <button class="primary" disabled={st.syncing} onClick={run}>{st.syncing ? 'Sincronizando…' : 'Sincronizar agora'}</button>
+        <button onClick={() => { setSyncConfig(null); setMsg('Desconectado. O Gist continua na sua conta.'); }}>Desconectar</button>
+      </div>
+      {(msg || st.syncMsg) && <p class="small">{msg || st.syncMsg}</p>}
+    </div>
+  );
+}
+
 function BoardPicker() {
   const [current, setCurrent] = useState(boardThemeKey());
   return (
@@ -183,22 +241,13 @@ export function CutCard({ onAnswered }: { onAnswered?: () => void }) {
 
 export function ThemeCard({ theme, onBack }: { theme: string; onBack: () => void }) {
   const s = useStore().state;
-  const th = themeByKey(theme)!;
-  const examples = (store.packs[theme] ?? []).filter((p) => p.prof.includes('B')).slice(0, 3);
-  const nominal = phaseDays(th.days);
   return (
     <div class="stack">
       <button class="ghost" onClick={onBack}>← Voltar</button>
+      <ThemeStudy theme={theme} />
       <div class="card">
-        <h2>{themeName(theme)}</h2>
-        <p><strong>Pré-condições:</strong> {th.preconditions}</p>
-        <p class="small">{th.days} dias: Imersão {nominal.immersion}{nominal.deepening ? `, Aprofundamento ${nominal.deepening}` : ''}, Consolidação {nominal.consolidation}.</p>
+        <h3>Sua cobertura por peça e setor</h3>
         <Coverage s={s} theme={theme} />
-        {examples.length > 0 && (
-          <p class="small">Exemplos-modelo: {examples.map((p) => (
-            <a href={`https://lichess.org/training/${p.id}`} target="_blank" rel="noopener">{p.id} ({p.rating}) </a>
-          ))}</p>
-        )}
       </div>
     </div>
   );
@@ -318,7 +367,7 @@ export function WoodpeckerView() {
   );
 }
 
-export function Settings() {
+export function Settings({ onGuide }: { onGuide: () => void }) {
   const st = useStore();
   const s = st.state;
   const [msg, setMsg] = useState('');
@@ -386,8 +435,9 @@ export function Settings() {
         <label class="row"><input type="checkbox" checked={s.settings.showReminder !== false} onChange={(e) => set('showReminder', (e.target as HTMLInputElement).checked)} /> Mostrar lembrete Xeques · Capturas · Ameaças</label>
         <p class="small muted">Corte de tempo: {((s.settings.cutMs as number | undefined) ?? 20_000) / 1000}s (1 lance) · ×1,5 para 2 lances</p>
       </div>
+      <SyncCard />
       <div class="card">
-        <h3>Backup e sincronização</h3>
+        <h3>Backup manual</h3>
         <p class="small muted">Exporte num aparelho e importe no outro. A importação une os dois históricos.</p>
         <div class="row">
           <button onClick={doExport}>Exportar</button>
@@ -395,6 +445,7 @@ export function Settings() {
         </div>
         {msg && <p class="small">{msg}</p>}
       </div>
+      <button onClick={onGuide}>Como funciona o método</button>
       <div class="card small muted">
         <p>Base de puzzles do Lichess (CC0) de {st.manifest?.dbDate ?? '—'}.</p>
         <p>AIChess é software livre (GPL-3.0). <a href="https://github.com/JhosefBeirigo/AIChess" target="_blank" rel="noopener">Código-fonte</a>. Tabuleiro chessground e regras chessops, do Lichess.</p>

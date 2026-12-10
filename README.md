@@ -4,6 +4,14 @@ Treino de táticas de xadrez com currículo (Steps + chess.com), métrica de ava
 
 A especificação completa está em [projeto-assistente-puzzles.md](projeto-assistente-puzzles.md) (as seções citadas no código, como §3.2, referem-se a ela).
 
+## Recursos
+
+- Guia do método na primeira abertura (e em Config → Como funciona o método).
+- Apresentação de cada tema antes de começar: por que ele vem agora, a ideia, como reconhecer, como executar, erros comuns e 3 exemplos com solução.
+- Modo "calcule antes de mover" no tabuleiro: você joga a linha com os dois lados num rascunho. Só os seus lances decidem o acerto; prever outra defesa não reprova.
+- Sincronização entre aparelhos por um Gist secreto do GitHub (token com escopo `gist`, guardado só no aparelho). O merge é a união dos eventos.
+- Rating de puzzles importado pelo usuário do Lichess (API pública, sem login) e cores de tabuleiro.
+
 ## Estrutura
 
 ```

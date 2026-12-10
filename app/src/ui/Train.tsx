@@ -4,17 +4,22 @@ import type { Config } from 'chessground/config';
 import type { Key } from 'chessground/types';
 import { chessgroundDests, chessgroundMove } from 'chessops/compat';
 import { parseSquare } from 'chessops/util';
+import { makeFen } from 'chessops/fen';
+import { makeSan } from 'chessops/san';
+import type { Move } from 'chessops/types';
 import type { Role } from 'chessops/types';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { themeByKey, themeName } from '../core/curriculum';
 import { placementResult } from '../core/selector';
 import { backlogTooBig, next, pauseDays, today, type Next, type Pick, type SessionCtx } from '../core/selector';
-import { asNormal, fenOf, gradeLine, lichessAnalysisUrl, playOpponent, playUser, solutionSan, startGame, type PuzzleGame } from '../core/play';
+import { applyCalculatedLine, asNormal, fenOf, lichessAnalysisUrl, playOpponent, playUser, solutionSan, startGame, type CalcResult, type PuzzleGame } from '../core/play';
 import { tzOffsetNow } from '../core/rules';
 import type { ErrorCategory } from '../core/types';
 import { store, useStore } from '../store';
 import { Board } from './Board';
 import { CutCard } from './screens';
+import { IntroGate, SolutionStepper } from './learn';
+import { pendingIntro } from '../core/fold';
 import { proposedCut } from '../core/advance';
 
 /** Cronômetro que pausa com a aba oculta e durante as respostas do adversário. */
@@ -96,13 +101,19 @@ const DONE_TEXT: Record<string, string> = {
   empty: 'Não há mais puzzles disponíveis para esta etapa agora.',
 };
 
-export function Train({ onExit }: { onExit: () => void }) {
+export function Train({ onExit: exit }: { onExit: () => void }) {
+  // ao sair de uma sessão, sincroniza em segundo plano (se configurado)
+  const onExit = () => {
+    exit();
+    store.sync().catch(() => {});
+  };
   const st = useStore();
   const [ctxValue] = useState<SessionCtx>(newCtx);
   const ctx = { current: ctxValue };
   const [cur, setCur] = useState<Next | null>(null);
   const [count, setCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [intro, setIntro] = useState<string | null>(null);
 
   const advance = async () => {
     setCur(null);
@@ -112,6 +123,10 @@ export function Train({ onExit }: { onExit: () => void }) {
       if (!s.ratingKnown && s.placement.length >= 20) {
         await store.emit({ type: 'placementDone', payload: { R: placementResult(s) } });
       }
+      // tema novo (ou Woodpecker/Simulação) começa pela apresentação
+      await store.runAuto();
+      const key = pendingIntro(store.state);
+      if (key) return setIntro(key);
       setCur(await resolveNext(ctx.current));
     } catch (e) {
       setError(navigator.onLine ? (e as Error).message : 'Sem conexão e o pacote de puzzles necessário ainda não está no aparelho.');
@@ -133,6 +148,7 @@ export function Train({ onExit }: { onExit: () => void }) {
         </div>
       </div>
     );
+  if (intro) return <IntroGate introKey={intro} onStart={() => { setIntro(null); advance(); }} onExit={onExit} />;
   if (!cur) return <div class="center muted">Carregando…</div>;
   if (cur.kind === 'offerExtra')
     return (
@@ -186,8 +202,10 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   const attemptId = useRef<string | null>(null);
   const calcMode = pick.calcRequired;
   const [stage, setStage] = useState<Stage>(calcMode ? 'calc' : 'play');
-  const [typed, setTyped] = useState('');
-  const [grade, setGrade] = useState<string | null>(null);
+  // modo cálculo: linha jogada no tabuleiro de rascunho (os dois lados)
+  const [calcLine, setCalcLine] = useState<Move[]>([]);
+  const calcResult = useRef<CalcResult | null>(null);
+  const [calcNote, setCalcNote] = useState<string | null>(null);
   const [result, setResult] = useState<boolean | null>(null);
   const [promo, setPromo] = useState<{ from: Key; to: Key } | null>(null);
   const [fen, setFen] = useState(fenOf(game.current));
@@ -211,6 +229,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
         payload: {
           puzzleId: pick.puzzle.id, theme: pick.theme, phase: pick.phase, level: pick.level, slot: pick.slot,
           sessionId: ctx.id, reuse: pick.reuse, calcMode, timeMs: clock.current.ms, calcMs: calcMs.current,
+          calcGrade: calcResult.current?.grade,
           success, wrongMoveIdx: success ? null : Math.floor((game.current.ply - 1) / 2),
           puzzleRating: pick.puzzle.rating, len: pick.puzzle.len, v: pick.puzzle.v,
           userRatingBefore: Math.round(pick.userRating), tzOffset: tzOffsetNow(), setId: pick.setId, cycle: pick.cycle,
@@ -221,16 +240,45 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     attemptId.current = e.id;
     if (pick.slot === 'review' || pick.slot === 'themeError') ctx.reviewMs += clock.current.ms;
     if (pick.slot === 'warmup') ctx.warmupMs += clock.current.ms;
-    if (calcMode && typed.trim()) setGrade(gradeLine(pick.puzzle.fen, pick.puzzle.moves, typed));
     setStage(success ? 'review' : pick.level === 'N' || pick.level === 'W' ? 'review' : 'diagnose');
+  };
+
+  /** Posição do rascunho: a posição jogável + os lances calculados. */
+  const calcPos = useMemo(() => {
+    const pos = game.current.pos.clone();
+    calcLine.forEach((m) => pos.play(m));
+    return pos;
+  }, [calcLine]);
+
+  const submitCalc = () => {
+    calcMs.current = clock.current.ms;
+    if (!calcLine.length) return setStage('play');
+    const g = game.current;
+    const r = applyCalculatedLine(g, calcLine);
+    calcResult.current = r;
+    setFen(fenOf(g));
+    if (r.lastMove) setLastMove(chessgroundMove(r.lastMove) as Key[]);
+    if (r.outcome === 'wrong') return void finish(false);
+    if (r.outcome === 'solved') return void finish(true);
+    setCalcNote(
+      r.miss
+        ? `Seus lances estavam certos, mas a defesa foi outra: você esperava ${r.miss.predicted}, e o adversário jogou ${r.miss.actual}. Continue daqui.`
+        : 'Sua linha foi aplicada até onde você calculou. Continue daqui.',
+    );
+    setStage('play');
   };
 
   const onMove = (from: Key, to: Key, role?: Role) => {
     const g = game.current;
-    const piece = g.pos.board.get(parseSquare(from)!);
+    const pos = stage === 'calc' ? calcPos : g.pos;
+    const piece = pos.board.get(parseSquare(from)!);
     const rank = to[1];
     if (!role && piece?.role === 'pawn' && (rank === '8' || rank === '1')) {
       setPromo({ from, to });
+      return;
+    }
+    if (stage === 'calc') {
+      setCalcLine((l) => [...l, asNormal(parseSquare(from)!, parseSquare(to)!, role)]);
       return;
     }
     const res = playUser(g, asNormal(parseSquare(from)!, parseSquare(to)!, role));
@@ -249,6 +297,26 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
 
   const config = useMemo<Config>(() => {
     const g = game.current;
+    if (stage === 'calc') {
+      const last = calcLine.at(-1);
+      return {
+        fen: makeFen(calcPos.toSetup()),
+        orientation,
+        turnColor: calcPos.turn,
+        lastMove: last ? (chessgroundMove(last) as Key[]) : lastMove,
+        check: calcPos.isCheck(),
+        viewOnly: false,
+        movable: {
+          free: false,
+          color: promo || calcPos.isEnd() ? undefined : calcPos.turn,
+          dests: promo ? new Map() : (chessgroundDests(calcPos) as Map<Key, Key[]>),
+          showDests: true,
+          events: { after: (o: Key, d: Key) => onMove(o, d) },
+        },
+        premovable: { enabled: false },
+        animation: { enabled: true, duration: 150 },
+      };
+    }
     const playable = stage === 'play' && g.pos.turn === g.player && !promo;
     return {
       fen,
@@ -267,7 +335,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       premovable: { enabled: false },
       animation: { enabled: true, duration: 200 },
     };
-  }, [fen, stage, promo, lastMove]);
+  }, [fen, stage, promo, lastMove, calcPos]);
 
   const th = themeByKey(pick.theme);
   const secs = (clock.current.ms / 1000).toFixed(0);
@@ -289,7 +357,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
 
       <div class="turn muted small">{orientation === 'white' ? 'Brancas' : 'Pretas'} jogam</div>
 
-      <div class={`board-area ${stage === 'calc' ? 'locked' : ''}`} hidden={stage === 'review' && result === false}>
+      <div class={`board-area ${stage === 'calc' ? 'sandbox' : ''}`} hidden={stage === 'review' && result === false}>
         <Board config={config} onApi={(a) => (api.current = a)} />
         {promo && (
           <div class="promo">
@@ -308,17 +376,20 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
 
       {stage === 'calc' && (
         <div class="card">
-          <p>Calcule a linha inteira antes de mover.</p>
-          <input
-            placeholder="Opcional: digite a linha em SAN (ex.: Nc7+ Kd7 Nxa8)"
-            value={typed}
-            onInput={(e) => setTyped((e.target as HTMLInputElement).value)}
-          />
-          <button class="primary" onClick={() => { calcMs.current = clock.current.ms; setStage('play'); }}>
-            Calculei a linha
-          </button>
+          <p><strong>Calcule a linha</strong> movendo as peças dos dois lados: o seu lance, a resposta que você espera do adversário, o seu próximo lance…</p>
+          <p class="moves small">
+            {calcLine.length ? sanLine(game.current, calcLine) : <span class="muted">Nenhum lance ainda.</span>}
+          </p>
+          <div class="row">
+            <button disabled={!calcLine.length} onClick={() => setCalcLine((l) => l.slice(0, -1))}>Desfazer</button>
+            <button disabled={!calcLine.length} onClick={() => setCalcLine([])}>Recomeçar</button>
+            <button class="primary" onClick={submitCalc}>Calculei a linha</button>
+          </div>
+          <p class="small muted">Só os seus lances decidem o acerto. Prever outra defesa não reprova: a linha para ali e você continua.</p>
         </div>
       )}
+
+      {calcNote && stage === 'play' && <div class="card notice small">{calcNote}</div>}
 
       {stage === 'diagnose' && (
         <div class="card">
@@ -340,7 +411,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       )}
 
       {stage === 'review' && (
-        <Review pick={pick} success={!!result} grade={grade} preconditions={th?.preconditions} onNext={onDone} />
+        <Review pick={pick} success={!!result} grade={calcResult.current?.grade ?? null} preconditions={th?.preconditions} onNext={onDone} />
       )}
     </div>
   );
@@ -350,36 +421,12 @@ function Review({ pick, success, grade, preconditions, onNext }: {
   pick: Pick; success: boolean; grade: string | null; preconditions?: string; onNext: () => void;
 }) {
   const sans = useMemo(() => solutionSan(pick.puzzle.fen, pick.puzzle.moves), [pick.puzzle.id]);
-  const [step, setStep] = useState(0);
   const [excluded, setExcluded] = useState(false);
-  const replay = useMemo(() => {
-    const g = startGame(pick.puzzle.fen, pick.puzzle.moves);
-    for (let i = 1; i <= step; i++) g.pos.play(g.solution[i]);
-    return { fen: fenOf(g), last: step ? (chessgroundMove(g.solution[step]) as Key[]) : (chessgroundMove(g.solution[0]) as Key[]), g };
-  }, [step]);
-  const g0 = startGame(pick.puzzle.fen, pick.puzzle.moves);
-
   return (
     <div class="card">
       <h3 class={success ? 'good' : 'bad'}>{success ? 'Correto!' : 'Solução'}</h3>
-      {grade && <p class="small">Linha digitada: <strong>{{ complete: 'completa', partial: 'parcial', wrong: 'errada' }[grade]}</strong></p>}
-      {!success && (
-        <>
-          <div class="solution-board">
-            <Board config={{ fen: replay.fen, orientation: g0.player, viewOnly: true, lastMove: replay.last, coordinates: false }} />
-          </div>
-          <div class="row">
-            <button disabled={step === 0} onClick={() => setStep(step - 1)}>◀</button>
-            <span class="moves">
-              {sans.map((san, i) => (
-                <span class={i < step ? 'played' : ''}>{san} </span>
-              ))}
-            </span>
-            <button disabled={step >= sans.length} onClick={() => setStep(step + 1)}>▶</button>
-          </div>
-        </>
-      )}
-      {success && <p class="moves">{sans.join(' ')}</p>}
+      {grade && <p class="small">Cálculo: <strong>{{ complete: 'linha completa', partial: 'parcial', wrong: 'lance errado' }[grade]}</strong></p>}
+      {success ? <p class="moves">{sans.join(' ')}</p> : <SolutionStepper puzzle={pick.puzzle} />}
       {preconditions && !success && (
         <p class="small"><strong>Pré-condições:</strong> {preconditions}</p>
       )}
@@ -407,3 +454,18 @@ function Review({ pick, success, grade, preconditions, onNext }: {
   );
 }
 
+
+/** Linha calculada em SAN numerada, a partir da posição jogável. */
+function sanLine(g: PuzzleGame, line: Move[]): string {
+  const pos = g.pos.clone();
+  let n = pos.fullmoves;
+  const out: string[] = [];
+  line.forEach((m, i) => {
+    const san = makeSan(pos, m);
+    if (pos.turn === 'white') out.push(`${n}. ${san}`);
+    else out.push(i === 0 ? `${n}... ${san}` : san);
+    if (pos.turn === 'black') n++;
+    pos.play(m);
+  });
+  return out.join(' ');
+}

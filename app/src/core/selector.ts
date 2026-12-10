@@ -438,3 +438,17 @@ export function planThemeStart(
 }
 
 export { woodpeckerDue };
+
+/** Três exemplos-modelo para a apresentação do tema: Básicos curtos e populares, peças variadas. */
+export function pickExamples(s: State, pack: Puzzle[], band: Band): Puzzle[] {
+  const ok = (p: Puzzle) =>
+    p.prof.includes('B') && p.len <= 2 && !s.seen.has(p.id) && !s.blocked.has(p.id) && !s.excluded.has(p.id);
+  const lo = band.lo - 200;
+  let pool = pack.filter((p) => ok(p) && p.rating >= lo && p.rating <= band.hi);
+  if (pool.length < 3) pool = pack.filter(ok);
+  pool.sort((a, b) => b.plays - a.plays);
+  const out: Puzzle[] = [];
+  for (const p of pool) if (out.length < 3 && !out.some((x) => x.v[0] === p.v[0])) out.push(p);
+  for (const p of pool) if (out.length < 3 && !out.includes(p)) out.push(p);
+  return out;
+}

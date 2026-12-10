@@ -77,6 +77,7 @@ export interface State {
   categories: Record<ErrorCategory, number>;
   ratingHistory: { ts: number; R: number }[];
   daysStudied: Set<number>;
+  introSeen: Map<string, string[]>; // apresentações vistas -> ids dos exemplos
 }
 
 export const initialState = (): State => ({
@@ -106,6 +107,7 @@ export const initialState = (): State => ({
   categories: { visualization: 0, unknownPattern: 0, defenseIgnored: 0, rush: 0 },
   ratingHistory: [],
   daysStudied: new Set(),
+  introSeen: new Map(),
 });
 
 export const sortEvents = (events: AppEvent[]): AppEvent[] =>
@@ -291,6 +293,12 @@ export function apply(s: State, e: AppEvent): State {
       }
       break;
     }
+    case 'introSeen':
+      if (s.introSeen.has(e.payload.key)) break;
+      s.introSeen.set(e.payload.key, e.payload.exampleIds);
+      // exemplos resolvidos na apresentação não voltam como puzzles inéditos
+      e.payload.exampleIds.forEach((id) => s.blocked.add(id));
+      break;
     case 'woodpeckerCreated':
       if (s.woodpecker || s.blocksDone.has(e.payload.block)) break;
       e.payload.puzzles.forEach((p) => s.blocked.add(p.id));
@@ -350,4 +358,13 @@ export function weakestTheme(s: State): string | null {
   const studied = Object.keys(s.done).filter((k) => themeByKey(k));
   if (!studied.length) return null;
   return studied.reduce((w, k) => (recentAccuracy(s, k) < recentAccuracy(s, w) ? k : w));
+}
+
+/** Apresentação pendente antes de continuar o treino: tema novo, Woodpecker ou Simulação. */
+export function pendingIntro(s: State): string | null {
+  let key: string | null = null;
+  if (s.woodpecker) key = s.woodpecker.cycles.length === 0 && s.woodpecker.current.size === 0 ? `woodpecker-${s.woodpecker.block}` : null;
+  else if (s.progress) key = s.progress.start.cycle === 1 && s.progress.daysDone === 0 && s.progress.phase === 'immersion' && s.progress.count.quota === 0 ? s.progress.start.theme : null;
+  else if (inSimulation(s)) key = 'simulation';
+  return key && !s.introSeen.has(key) ? key : null;
 }

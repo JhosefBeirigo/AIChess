@@ -3,7 +3,7 @@ import { decide, proposedCut } from '../src/core/advance';
 import { THEMES } from '../src/core/curriculum';
 import { fold, INTERVALS } from '../src/core/fold';
 import { nextAuto } from '../src/core/orchestrate';
-import { gradeLine, playOpponent, playUser, startGame } from '../src/core/play';
+import { applyCalculatedLine, gradeLine, playOpponent, playUser, startGame } from '../src/core/play';
 import { bandGoal, basicBand, dayOf, eloUpdate, metric } from '../src/core/rules';
 import type { Packs } from '../src/core/selector';
 import type { AppEvent } from '../src/core/types';
@@ -204,5 +204,33 @@ describe('regressões da revisão', () => {
     const bad = { id: 'x', deviceId: 'd', ts: 1, type: 'phaseDecision', payload: null } as unknown as AppEvent;
     const good = ev(2, { type: 'settingSet', payload: { key: 'rating', value: 1300 } });
     expect(fold([bad, good]).R).toBe(1300);
+  });
+});
+
+describe('modo cálculo no tabuleiro', () => {
+  const FEN = 'r3k3/pp6/8/3N4/8/8/PP6/4K3 b q - 0 1';
+  const MOVES = 'a7a6 d5c7 e8d7 c7a8';
+  const line = (...ucis: string[]) => ucis.map((u) => parseUci(u)!);
+
+  it('linha certa resolve o puzzle (completo)', () => {
+    const g = startGame(FEN, MOVES);
+    expect(applyCalculatedLine(g, line('d5c7', 'e8d7', 'c7a8'))).toMatchObject({ outcome: 'solved', grade: 'complete' });
+  });
+  it('lance próprio errado é falha', () => {
+    const g = startGame(FEN, MOVES);
+    expect(applyCalculatedLine(g, line('d5b6'))).toMatchObject({ outcome: 'wrong', grade: 'wrong' });
+  });
+  it('defesa prevista diferente não reprova: joga a principal e segue ao vivo', () => {
+    const g = startGame(FEN, MOVES);
+    const r = applyCalculatedLine(g, line('d5c7', 'e8f8', 'c7a8'));
+    expect(r).toMatchObject({ outcome: 'continue', grade: 'partial', miss: { predicted: 'Kf8', actual: 'Kd7' } });
+    // agora é a vez do jogador, na posição da defesa principal
+    expect(g.pos.turn).toBe(g.player);
+    expect(playUser(g, parseUci('c7a8')!)).toBe('solved');
+  });
+  it('linha incompleta: responde pelo adversário e segue ao vivo', () => {
+    const g = startGame(FEN, MOVES);
+    expect(applyCalculatedLine(g, line('d5c7'))).toMatchObject({ outcome: 'continue', grade: 'partial' });
+    expect(g.pos.turn).toBe(g.player);
   });
 });
