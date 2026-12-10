@@ -60,6 +60,7 @@ nav button.on { color: var(--accent); }
 .row .turn-badge { flex: 1; font-size: 0.9rem; }
 /* altura fixa acima do tabuleiro: trocar o texto no rascunho não empurra o tabuleiro */
 .board-col > .turn-badge { height: 40px; white-space: nowrap; overflow: hidden; }
+.board-col > .turn-badge > span:last-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tips { padding-left: 18px; margin: 6px 0; }
 .tips li { margin: 4px 0; }
 .desktop-block { display: none; }

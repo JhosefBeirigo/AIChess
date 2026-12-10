@@ -5,7 +5,7 @@ import { fold, INTERVALS } from '../src/core/fold';
 import { nextAuto } from '../src/core/orchestrate';
 import { applyCalculatedLine, gradeLine, playOpponent, playUser, startGame } from '../src/core/play';
 import { bandGoal, basicBand, dayOf, eloUpdate, metric } from '../src/core/rules';
-import type { Packs } from '../src/core/selector';
+import { dueCards, type Packs } from '../src/core/selector';
 import type { AppEvent } from '../src/core/types';
 import { defaultManifest, ev, fakePack, Sim, T0 } from './sim';
 import { parseUci } from 'chessops/util';
@@ -222,6 +222,21 @@ describe('regressões da revisão', () => {
     const s = fold([att, ex, undo]);
     expect(s.excluded.has('p1')).toBe(false);
     expect(s.cards.has('p1')).toBe(true);
+  });
+
+  it('card guardado de puzzle excluído não aparece nas revisões', () => {
+    const att = ev(T0, {
+      type: 'attempt',
+      payload: {
+        puzzleId: 'p2', theme: 'fork', phase: 'immersion', level: 'B', slot: 'quota', sessionId: 's', reuse: false, calcMode: false,
+        timeMs: 5000, calcMs: 0, success: false, wrongMoveIdx: 0, puzzleRating: 1200, len: 1, v: ['N', 'c', 'x'],
+        userRatingBefore: 1200, tzOffset: 0,
+      },
+    } as never);
+    const ex = ev(T0 + 1, { type: 'puzzleExcluded', payload: { puzzleId: 'p2', reason: 'tema não corresponde' } });
+    const later = dayOf(T0, 0) + 30;
+    expect(dueCards(fold([att]), later).map((c) => c.puzzleId)).toContain('p2');
+    expect(dueCards(fold([att, ex]), later)).toHaveLength(0);
   });
 });
 

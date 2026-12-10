@@ -312,6 +312,10 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       // Foco deixado por um clique de mouse (ex.: "Desfazer") não conta: o tabuleiro não tira o foco dele.
       const t = e.target instanceof HTMLElement ? e.target : null;
       if (t?.closest('input, textarea, select, [contenteditable]')) return;
+      if (e.key === 'Escape' && promoRef.current) {
+        e.preventDefault();
+        return setPromo(null);
+      }
       if ((e.key === 'Enter' || e.key === ' ') && t?.closest('button, a') && t.matches(':focus-visible')) return;
       // rascunho vazio: "Calculei a linha" fica desativado; o Enter também não faz nada
       if (e.key === 'Enter' && stage === 'calc' && !calcLineLen.current) return;
@@ -326,6 +330,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     return () => removeEventListener('keydown', onKey);
   }, [stage]);
   const calcLineLen = useRef(0);
+  const promoRef = useRef(false);
+  promoRef.current = !!promo;
   calcLineLen.current = calcLine.length;
 
   const finish = async (success: boolean) => {
@@ -496,7 +502,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       <div class="train-body">
       <div class="board-col">
       {stage === 'calc' && calcPos.turn !== orientation && !calcPos.isEnd() ? (
-        <TurnBadge color={calcPos.turn}>Vez das <strong>{calcPos.turn === 'white' ? 'Brancas' : 'Pretas'}</strong> (resposta esperada)</TurnBadge>
+        <TurnBadge color={calcPos.turn}>Vez das <strong>{calcPos.turn === 'white' ? 'Brancas' : 'Pretas'}</strong> (resposta)</TurnBadge>
       ) : (
         <TurnBadge color={orientation} />
       )}
