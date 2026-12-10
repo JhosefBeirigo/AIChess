@@ -144,7 +144,10 @@ export function choose(s: State, w: Want, ctx: SessionCtx): { puzzle: Puzzle; re
       bestRank = r;
     }
   }
-  return best ? { puzzle: best, reuse: s.seen.has(best.id) } : null;
+  if (!best) return null;
+  // fora da faixa alargada ou de outro perfil: serve para a cota, mas não entra na métrica nem no Elo
+  const offBand = !inBand(best, wide) || !best.prof.includes(w.prof);
+  return { puzzle: best, reuse: s.seen.has(best.id) || offBand };
 }
 
 function reviewPick(s: State, ctx: SessionCtx, card: Card): Pick | null {

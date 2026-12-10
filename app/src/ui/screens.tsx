@@ -261,17 +261,24 @@ export function Settings() {
     const b = await exportBackup();
     const name = `aichess-backup-${new Date().toISOString().slice(0, 10)}.json`;
     const file = new File([JSON.stringify(b)], name, { type: 'application/json' });
+    const download = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    };
     try {
       // No iPhone (PWA instalado) o download de blob não é confiável: usa a folha de compartilhamento
       if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: 'Backup do AIChess' });
-      } else {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(file);
-        a.download = name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-      }
+        try {
+          await navigator.share({ files: [file], title: 'Backup do AIChess' });
+        } catch (e) {
+          // o gesto do usuário pode expirar enquanto o backup é lido: cai no download
+          if ((e as Error).name !== 'NotAllowedError') throw e;
+          download();
+        }
+      } else download();
     } catch (e) {
       setMsg((e as Error).name === 'AbortError' ? 'Exportação cancelada.' : `Falha ao exportar: ${(e as Error).message}`);
       return;

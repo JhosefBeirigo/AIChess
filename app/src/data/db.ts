@@ -61,11 +61,16 @@ const EVENT_TYPES = new Set([
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
+const validAttempt = (p: Record<string, unknown>) =>
+  typeof p.puzzleId === 'string' && typeof p.theme === 'string' && typeof p.success === 'boolean' &&
+  Number.isFinite(p.timeMs) && Number.isFinite(p.tzOffset) && Number.isFinite(p.puzzleRating) && Array.isArray(p.v);
+
 /** Checagem estrutural mínima, para que um arquivo malformado não corrompa o log. */
 export function validEvent(e: unknown): e is AppEvent {
   return (
     isObj(e) && typeof e.id === 'string' && typeof e.deviceId === 'string' && Number.isFinite(e.ts) &&
-    typeof e.type === 'string' && EVENT_TYPES.has(e.type) && isObj(e.payload)
+    typeof e.type === 'string' && EVENT_TYPES.has(e.type) && isObj(e.payload) &&
+    (e.type !== 'attempt' || validAttempt(e.payload))
   );
 }
 

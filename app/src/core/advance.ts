@@ -89,10 +89,12 @@ export function proposedCut(s: State): CutProposal | null {
   }
   if (s.done.fork && s.done.pin && s.settings.cutReview === undefined) {
     const attempts = ['fork', 'pin'].flatMap((k) => (s.history[k] ?? []).filter((a) => a.level === 'B'));
-    const blocks = ['fork', 'pin'].flatMap((k) => fullBlocks((s.history[k] ?? []).filter((a) => a.level === 'B')));
+    const blocks = ['fork', 'pin'].flatMap((k) =>
+      fullBlocks((s.history[k] ?? []).filter((a) => a.level === 'B')).map((b) => ({ b, goal: s.goals[k] ?? 0.9 })),
+    );
     if (!blocks.length) return null;
-    const timeOnly = blocks.filter((b) => {
-      const m = metric(b, 0.9, cut);
+    const timeOnly = blocks.filter(({ b, goal }) => {
+      const m = metric(b, goal, cut);
       return m.accuracyOk && !m.timeOk;
     }).length;
     if (timeOnly / blocks.length <= 0.5) return null;

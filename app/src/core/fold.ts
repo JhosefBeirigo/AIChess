@@ -55,6 +55,7 @@ export interface State {
   ratingKnown: boolean;
   rated: number;
   rt: Record<string, number>;
+  goals: Record<string, number>; // meta de acerto do último ciclo de cada tema
   rtCount: Record<string, number>;
   settings: Partial<Record<SettingKey, number | boolean>>;
   seen: Map<string, { lastTs: number; lastCorrectTs: number }>;
@@ -83,6 +84,7 @@ export const initialState = (): State => ({
   ratingKnown: false,
   rated: 0,
   rt: {},
+  goals: {},
   rtCount: {},
   settings: {},
   seen: new Map(),
@@ -248,6 +250,7 @@ export function apply(s: State, e: AppEvent): State {
       const valid = st.cycle === 1 ? !s.repeat && index === s.themeIndex : s.repeat?.theme === st.theme;
       if (!valid) break;
       s.rt[st.theme] ??= st.rt0;
+      s.goals[st.theme] = st.goal;
       st.reservedIds.forEach((id) => s.blocked.add(id));
       s.repeat = null;
       s.progress = {
