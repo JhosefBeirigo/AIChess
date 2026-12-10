@@ -83,7 +83,9 @@ function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       const t = e.target instanceof HTMLElement ? e.target : null;
-      if (t && t !== document.body && t.closest('input, textarea, select, button, a, label')) return;
+      if (t?.closest('input, textarea, select, label')) return;
+      // botão focado pelo teclado (Tab) fica com o Enter; foco deixado por clique de mouse não conta
+      if (t?.closest('button, a') && t.matches(':focus-visible')) return;
       const b = document.querySelector('[data-start]') as HTMLButtonElement | null;
       if (b) {
         e.preventDefault();

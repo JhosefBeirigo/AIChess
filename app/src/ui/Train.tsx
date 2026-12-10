@@ -159,7 +159,8 @@ export function Train({ onExit }: { onExit: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [intro, setIntro] = useState<string | null>(null);
   const [placed, setPlaced] = useState<{ R: number; right: number; n: number } | null>(null);
-  const [startR] = useState(() => store.state.R);
+  // rating no início (ou logo após o nivelamento): base da variação no resumo
+  const [startR, setStartR] = useState(() => store.state.R);
 
   const advance = async () => {
     setCur(null);
@@ -202,11 +203,14 @@ export function Train({ onExit }: { onExit: () => void }) {
     );
   if (placed)
     return (
-      <div class="card">
+      <div class="card train">
         <h2>Nivelamento concluído</h2>
         <p>Você acertou <strong>{placed.right} de {placed.n}</strong>. Seu rating inicial ficou em <strong>{placed.R}</strong>.</p>
         <p class="small muted">Ele se ajusta sozinho conforme você treina: só a primeira tentativa em cada puzzle novo conta.</p>
-        <button class="primary" data-primary onClick={() => { setPlaced(null); advance(); }}>Continuar</button>
+        <div class="row">
+          <button class="primary" data-primary onClick={() => { setPlaced(null); setStartR(store.state.R); advance(); }}>Continuar</button>
+          <button onClick={onExit}>Sair</button>
+        </div>
       </div>
     );
   if (intro) return <IntroGate introKey={intro} onStart={() => { setIntro(null); advance(); }} onExit={onExit} />;
@@ -308,7 +312,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       const t = e.target instanceof HTMLElement ? e.target : null;
       if (t?.closest('input, textarea, select, [contenteditable]')) return;
       if ((e.key === 'Enter' || e.key === ' ') && t?.closest('button, a') && t.matches(':focus-visible')) return;
-      // Enter com o rascunho vazio não pula o cálculo (só o clique no botão faz isso)
+      // rascunho vazio: "Calculei a linha" fica desativado; o Enter também não faz nada
       if (e.key === 'Enter' && stage === 'calc' && !calcLineLen.current) return;
       const click = (sel: string) => (document.querySelector(sel) as HTMLButtonElement | null)?.click();
       if (e.key === 'Enter') click('.train [data-primary]:not([disabled])');
@@ -373,7 +377,6 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   const submitCalc = () => {
     if (busy.current || stage !== 'calc') return;
     calcMs.current = clock.current.ms;
-    if (!calcLine.length) return setStage('play');
     const g = game.current;
     const r = applyCalculatedLine(g, calcLine);
     calcResult.current = r;
@@ -465,6 +468,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   }, [fen, stage, promo, lastMove, calcPos, saveError]);
 
   const th = themeByKey(pick.theme);
+  const [placementNo] = useState(() => store.state.placement.length + 1);
   // depois de um erro, a solução aparece no tabuleiro principal (diagnóstico e revisão)
   const showSolution = result === false && (stage === 'diagnose' || stage === 'review');
   const secs = (clock.current.ms / 1000).toFixed(0);
@@ -478,7 +482,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
           <strong>{pick.phase === 'simulation' || pick.phase === 'placement' ? PHASE_LABEL[pick.phase] : themeName(pick.theme)}</strong>
           <div class="muted small">
             {pick.phase === 'placement'
-              ? `Puzzle ${Math.min(20, s.placement.length + (result === null ? 1 : 0))} de 20`
+              ? `Puzzle ${Math.min(20, placementNo)} de 20`
               : <>{PHASE_LABEL[pick.phase]} {SLOT_LABEL[pick.slot] && `· ${SLOT_LABEL[pick.slot]}`}</>}
             {pick.cycle ? ` · ciclo ${pick.cycle}` : ''}
           </div>
