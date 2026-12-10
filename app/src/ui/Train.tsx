@@ -19,6 +19,8 @@ import type { AttemptPayload, ErrorCategory } from '../core/types';
 import { store, useStore } from '../store';
 import { Board, CgPiece, TurnBadge } from './Board';
 import { INTROS } from '../content/themes';
+import { playSound } from './sound';
+import { getPrefs } from './prefs';
 import { CutCard } from './screens';
 import { IntroGate, SolutionStepper } from './learn';
 import { pendingIntro } from '../core/fold';
@@ -390,6 +392,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     setFen(fenOf(g));
     if (r.lastMove) setLastMove(chessgroundMove(r.lastMove) as Key[]);
     // o jogo já avançou: sai do rascunho antes de gravar (se a gravação falhar, o "Tentar de novo" não reaplica a linha)
+    playSound(r.outcome === 'wrong' ? 'wrong' : r.outcome === 'solved' ? 'correct' : 'move');
     if (r.outcome === 'wrong' || r.outcome === 'solved') {
       if (r.outcome === 'wrong') noteWrong(calcLine[r.applied]);
       setStage('play');
@@ -413,11 +416,15 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       return;
     }
     if (stage === 'calc') {
-      setCalcLine((l) => [...l, asNormal(parseSquare(from)!, parseSquare(to)!, role)]);
+      const m = asNormal(parseSquare(from)!, parseSquare(to)!, role);
+      playSound(isCapture(calcPos, m) ? 'capture' : 'move');
+      setCalcLine((l) => [...l, m]);
       return;
     }
     const move = asNormal(parseSquare(from)!, parseSquare(to)!, role);
+    const captured = isCapture(g.pos, move);
     const res = playUser(g, move);
+    playSound(res === 'wrong' ? 'wrong' : res === 'solved' ? 'correct' : captured ? 'capture' : 'move');
     if (res === 'wrong') noteWrong(move);
     setFen(fenOf(g));
     setLastMove([from, to]);
@@ -425,6 +432,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     if (res === 'solved') return void finish(true);
     clock.current.pause();
     setTimeout(() => {
+      const next = g.solution[g.ply];
+      if (next && g.pos.turn !== g.player) playSound(isCapture(g.pos, next) ? 'capture' : 'move');
       const m = playOpponent(g);
       if (m) setLastMove(chessgroundMove(m) as Key[]);
       setFen(fenOf(g));
@@ -620,6 +629,12 @@ function Review({ pick, success, grade, preconditions, onNext, slow, timeMs }: {
   const sans = useMemo(() => solutionSan(pick.puzzle.fen, pick.puzzle.moves), [pick.puzzle.id]);
   const [excluded, setExcluded] = useState(false);
   const busyEx = useRef(false);
+  // opção "avançar sozinho após acertar" (preferência do aparelho)
+  useEffect(() => {
+    if (!success || !getPrefs().autoNext) return;
+    const t = setTimeout(onNext, 1200);
+    return () => clearTimeout(t);
+  }, []);
   return (
     <div class="card">
       <h3 class={success ? 'good' : 'bad'}>{success ? 'Correto!' : 'Solução'}</h3>
@@ -660,6 +675,13 @@ function Review({ pick, success, grade, preconditions, onNext, slow, timeMs }: {
   );
 }
 
+
+/** Captura (inclui en passant: peão mudando de coluna para casa vazia). */
+function isCapture(pos: PuzzleGame['pos'], m: Move): boolean {
+  if (!('from' in m)) return false;
+  if (pos.board.occupied.has(m.to)) return true;
+  return pos.board.get(m.from)?.role === 'pawn' && (m.from & 7) !== (m.to & 7);
+}
 
 /** Linha calculada em SAN numerada, a partir da posição jogável. */
 function sanLine(g: PuzzleGame, line: Move[]): string {

@@ -11,6 +11,8 @@ import { fetchPuzzleRating, type LichessPuzzleRating } from '../data/lichess';
 import { getSyncConfig, setSyncConfig, TOKEN_URL } from '../data/sync';
 import { isPersisted, persistenceAvailable, requestPersistence } from '../data/persist';
 import { applyBoardTheme, BOARD_THEMES, boardThemeKey } from './boardTheme';
+import { getPrefs, setPref } from './prefs';
+import { playSound } from './sound';
 import { store, useStore } from '../store';
 import type { SettingKey } from '../core/types';
 
@@ -145,6 +147,31 @@ function LichessImport() {
           <button class="primary" onClick={use}>Usar este rating</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Conforto de uso: sons, avanço automático e como desenhar setas. Preferências só deste aparelho. */
+function ComfortCard() {
+  const [prefs, setPrefs] = useState(getPrefs);
+  const toggle = (k: 'sound' | 'autoNext') => {
+    setPref(k, !prefs[k]);
+    setPrefs(getPrefs());
+    if (k === 'sound' && !prefs.sound) playSound('move');
+  };
+  const android = /Android/i.test(navigator.userAgent);
+  return (
+    <div class="card">
+      <h3>Conforto</h3>
+      <label class="row"><input type="checkbox" checked={prefs.sound} onChange={() => toggle('sound')} /> Sons (lance, captura, acerto e erro)</label>
+      <label class="row"><input type="checkbox" checked={prefs.autoNext} onChange={() => toggle('autoNext')} /> Ir sozinho para o próximo puzzle depois de acertar</label>
+      <h4>Setas e círculos no tabuleiro</h4>
+      {android ? (
+        <p class="small">Segure um dedo numa área vazia fora do tabuleiro e arraste outro dedo no tabuleiro: sai uma seta. Tocar e soltar numa casa marca um círculo. Repetir a mesma seta apaga; tocar no tabuleiro apaga todas.</p>
+      ) : (
+        <p class="small">Clique com o botão direito e arraste: seta. Clique direito numa casa: círculo. Com <kbd>Shift</kbd> fica vermelha, com <kbd>Alt</kbd> azul, com os dois amarela. Clique esquerdo apaga. No celular: um dedo parado fora do tabuleiro e outro arrastando nele.</p>
+      )}
+      <p class="small muted">Funciona no treino, no rascunho do cálculo, na solução e nos exemplos dos temas. As setas somem quando a posição muda.</p>
     </div>
   );
 }
@@ -481,6 +508,7 @@ export function Settings({ onGuide }: { onGuide: () => void }) {
         <LichessImport />
       </div>
       <BoardPicker />
+      <ComfortCard />
       <div class="card">
         <h3>Sessão</h3>
         <label class="row">Teto da sessão (min)

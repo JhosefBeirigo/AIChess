@@ -38,7 +38,11 @@ export function SolutionStepper({ puzzle, hidden = false, keys = false, main = f
   return (
     <div class={main ? 'solution-main' : ''}>
       <div class="solution-board">
-        <Board config={{ fen: view.fen, orientation, viewOnly: true, lastMove: view.last, coordinates: true }} />
+        {/* sem mover peças, mas com setas (clique direito / dois dedos) para analisar */}
+        <Board config={{
+          fen: view.fen, orientation, lastMove: view.last, coordinates: true, viewOnly: false,
+          movable: { free: false, color: undefined }, draggable: { enabled: false }, selectable: { enabled: false },
+        }} />
       </div>
       {!show ? (
         <div class="row">
