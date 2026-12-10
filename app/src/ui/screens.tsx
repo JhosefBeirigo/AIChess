@@ -6,6 +6,8 @@ import { dayQuotaMet, QUOTA, inSimulation, woodpeckerDue, type State } from '../
 import { dueCards, pauseDays } from '../core/selector';
 import { dayOf, tzOffsetNow } from '../core/rules';
 import { exportBackup, type Backup } from '../data/db';
+import { fetchPuzzleRating, type LichessPuzzleRating } from '../data/lichess';
+import { applyBoardTheme, BOARD_THEMES, boardThemeKey } from './boardTheme';
 import { store, useStore } from '../store';
 import type { SettingKey } from '../core/types';
 
@@ -44,6 +46,8 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
               Salvar
             </button>
           </div>
+          <p class="muted small">ou busque pelo seu usuário do Lichess</p>
+          <LichessImport />
           <p class="muted small">ou</p>
           <button onClick={onTrain}>Fazer o nivelamento ({s.placement.length}/20)</button>
         </div>
@@ -84,6 +88,70 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
         <button class="primary big" onClick={onTrain}>Começar sessão</button>
       </div>
       {woodpeckerDue(s) !== null && !wp && <p class="muted small">Woodpecker do bloco em preparação.</p>}
+    </div>
+  );
+}
+
+/** Busca o rating de puzzles pelo nome de usuário (API pública do Lichess, sem login). */
+function LichessImport() {
+  const [name, setName] = useState(() => localStorage.getItem('aichess.lichessUser') ?? '');
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<LichessPuzzleRating | null>(null);
+  const [error, setError] = useState('');
+  const search = async () => {
+    setBusy(true);
+    setError('');
+    setFound(null);
+    try {
+      const r = await fetchPuzzleRating(name);
+      localStorage.setItem('aichess.lichessUser', r.username);
+      setFound(r);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  };
+  const use = async () => {
+    await store.emit({ type: 'settingSet', payload: { key: 'rating', value: Math.round(found!.rating) } });
+    await store.runAuto();
+    setFound(null);
+  };
+  return (
+    <div>
+      <form class="row" onSubmit={(e) => { e.preventDefault(); search(); }}>
+        <input placeholder="Usuário do Lichess" autocomplete="username" autocapitalize="off" spellcheck={false}
+          value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+        <button disabled={busy || !name.trim()}>{busy ? 'Buscando…' : 'Buscar rating'}</button>
+      </form>
+      {error && <p class="small bad">{error}</p>}
+      {found && (
+        <div class="row">
+          <span>
+            <strong>{found.username}</strong>: puzzles {Math.round(found.rating)}{found.provisional ? '?' : ''}{' '}
+            <span class="muted small">({found.games} puzzles, RD {Math.round(found.rd)}{found.provisional ? ', provisório' : ''})</span>
+          </span>
+          <button class="primary" onClick={use}>Usar este rating</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BoardPicker() {
+  const [current, setCurrent] = useState(boardThemeKey());
+  return (
+    <div class="card">
+      <h3>Tabuleiro</h3>
+      <div class="swatches">
+        {BOARD_THEMES.map((t) => (
+          <button class={`swatch ${current === t.key ? 'on' : ''}`} title={t.label} aria-label={t.label} aria-pressed={current === t.key}
+            onClick={() => { applyBoardTheme(t.key); setCurrent(t.key); }}>
+            <span style={{ background: `linear-gradient(135deg, ${t.light} 0 50%, ${t.dark} 50% 100%)` }} />
+            <small>{t.label}</small>
+          </button>
+        ))}
+      </div>
+      <p class="small muted">Vale para este aparelho.</p>
     </div>
   );
 }
@@ -304,7 +372,9 @@ export function Settings() {
           <input name="r" type="number" min={400} max={3200} placeholder={String(Math.round(s.R))} />
           <button>Definir</button>
         </form>
+        <LichessImport />
       </div>
+      <BoardPicker />
       <div class="card">
         <h3>Sessão</h3>
         <label class="row">Teto da sessão (min)

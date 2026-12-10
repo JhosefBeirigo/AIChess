@@ -5,6 +5,9 @@ import { store, useStore } from './store';
 import { Progress, Settings, ThemeCard, Today, WoodpeckerView } from './ui/screens';
 import { Train } from './ui/Train';
 import './styles.css';
+import { applyBoardTheme } from './ui/boardTheme';
+
+applyBoardTheme();
 
 registerSW({ immediate: true });
 
