@@ -11,7 +11,7 @@ import { store, useStore } from '../store';
 import { Board } from './Board';
 
 /** Tabuleiro com a solução passo a passo. `hidden`: começa escondendo a solução (exercício). */
-export function SolutionStepper({ puzzle, hidden = false }: { puzzle: Puzzle; hidden?: boolean }) {
+export function SolutionStepper({ puzzle, hidden = false, keys = false, main = false }: { puzzle: Puzzle; hidden?: boolean; keys?: boolean; main?: boolean }) {
   const sans = useMemo(() => solutionSan(puzzle.fen, puzzle.moves), [puzzle.id]);
   const [step, setStep] = useState(0);
   const [show, setShow] = useState(!hidden);
@@ -21,9 +21,22 @@ export function SolutionStepper({ puzzle, hidden = false }: { puzzle: Puzzle; hi
     return { fen: fenOf(g), last: chessgroundMove(g.solution[step]) as Key[], player: g.player };
   }, [step, puzzle.id]);
   const orientation = startGame(puzzle.fen, puzzle.moves).player;
+  // PC: setas ← → percorrem a solução
+  useEffect(() => {
+    if (!keys || !show) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select')) return;
+      if (e.key === 'ArrowLeft') setStep((x) => Math.max(0, x - 1));
+      else if (e.key === 'ArrowRight') setStep((x) => Math.min(sans.length, x + 1));
+      else return;
+      e.preventDefault();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [keys, show, sans.length]);
 
   return (
-    <div>
+    <div class={main ? 'solution-main' : ''}>
       <div class="solution-board">
         <Board config={{ fen: view.fen, orientation, viewOnly: true, lastMove: view.last, coordinates: true }} />
       </div>
@@ -41,6 +54,7 @@ export function SolutionStepper({ puzzle, hidden = false }: { puzzle: Puzzle; hi
             ))}
           </span>
           <button disabled={step >= sans.length} onClick={() => setStep(step + 1)} aria-label="Próximo lance">▶</button>
+          {keys && <kbd class="desktop-only">← →</kbd>}
         </div>
       )}
     </div>
@@ -88,7 +102,9 @@ function ThemeTheory({ theme }: { theme: string }) {
       <h3>Erros comuns</h3>
       <ul>{intro.pitfalls.map((x) => <li>{x}</li>)}</ul>
       <p class="small muted">
-        Plano: Imersão {nominal.immersion} dia(s){nominal.deepening ? `, Aprofundamento ${nominal.deepening}` : ''}, Consolidação {nominal.consolidation}.
+        Plano: {nominal.immersion} {nominal.immersion === 1 ? 'dia' : 'dias'} de Imersão
+        {nominal.deepening ? `, ${nominal.deepening} de Aprofundamento` : ''}, {nominal.consolidation} de Consolidação.
+        {!nominal.deepening && ' Temas curtos de um lance pulam o Aprofundamento.'}
       </p>
     </>
   );

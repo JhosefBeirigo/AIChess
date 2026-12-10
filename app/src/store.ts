@@ -90,7 +90,8 @@ class Store {
     const current = s.progress?.start.theme ?? s.repeat?.theme ?? THEMES[s.themeIndex]?.key;
     const idx = THEMES.findIndex((t) => t.key === current);
     const wanted = new Set([MIX, 'defensiveMove', ...Object.keys(s.done)]);
-    if (idx >= 0) THEMES.slice(idx, idx + 2).forEach((t) => wanted.add(t.key));
+    // tema atual e os dois seguintes, para o modo offline não travar na troca de tema
+    if (idx >= 0) THEMES.slice(idx, idx + 3).forEach((t) => wanted.add(t.key));
     if (s.woodpecker) THEMES.filter((t) => t.block === s.woodpecker!.block).forEach((t) => wanted.add(t.key));
     for (const k of wanted) if (this.manifest.themes[k]) this.ensurePack(k).catch(() => {});
   }

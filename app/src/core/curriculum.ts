@@ -48,9 +48,9 @@ export const THEMES: Theme[] = [
 export const themeByKey = (key: string): Theme | undefined => THEMES.find((x) => x.key === key);
 
 export const themeName = (key: string): string => {
-  if (key === MIX) return 'Treino misto · mix';
+  if (key === MIX) return 'Treino misto';
   const th = themeByKey(key);
-  return th ? `${th.label} · ${key}` : key;
+  return th ? th.label : key;
 };
 
 /** Dias nominais de cada fase (§3.1). */

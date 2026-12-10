@@ -14,8 +14,8 @@ import { themeByKey, themeName } from '../core/curriculum';
 import { placementResult } from '../core/selector';
 import { backlogTooBig, next, pauseDays, today, type Next, type Pick, type SessionCtx } from '../core/selector';
 import { applyCalculatedLine, asNormal, fenOf, lichessAnalysisUrl, playOpponent, playUser, solutionSan, startGame, type CalcResult, type PuzzleGame } from '../core/play';
-import { tzOffsetNow } from '../core/rules';
-import type { ErrorCategory } from '../core/types';
+import { cutFor, tzOffsetNow } from '../core/rules';
+import type { AttemptPayload, ErrorCategory } from '../core/types';
 import { store, useStore } from '../store';
 import { Board } from './Board';
 import { CutCard } from './screens';
@@ -93,6 +93,28 @@ async function resolveNext(ctx: SessionCtx): Promise<Next> {
   return { kind: 'done', reason: 'empty' };
 }
 
+/** Resumo de uma sessão a partir do log: tentativas, acertos e acertos rápidos. */
+function sessionStats(sessionId: string) {
+  const s = store.state;
+  const cutMs = s.progress?.start.cutMs ?? (s.settings.cutMs as number | undefined) ?? 20_000;
+  const atts = store.events.filter((e) => e.type === 'attempt' && (e.payload as AttemptPayload).sessionId === sessionId).map((e) => e.payload as AttemptPayload);
+  const right = atts.filter((a) => a.success);
+  const fast = right.filter((a) => a.timeMs < cutFor(a.len, cutMs)).length;
+  return { n: atts.length, right: right.length, fast, cutMs };
+}
+
+function SessionSummary({ id, startR }: { id: string; startR: number }) {
+  const st = sessionStats(id);
+  if (!st.n) return null;
+  const dR = Math.round(store.state.R - startR);
+  return (
+    <p>
+      {st.n} puzzles · {st.right} acertos ({Math.round((st.right / st.n) * 100)}%) · {st.fast} rápidos (até {st.cutMs / 1000}s)
+      {dR ? ` · rating ${dR > 0 ? '+' : ''}${dR}` : ''}
+    </p>
+  );
+}
+
 const DONE_TEXT: Record<string, string> = {
   ceiling: 'Teto da sessão atingido.',
   quota: 'Cota do dia cumprida.',
@@ -136,6 +158,8 @@ export function Train({ onExit }: { onExit: () => void }) {
   const [count, setCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [intro, setIntro] = useState<string | null>(null);
+  const [placed, setPlaced] = useState<{ R: number; right: number; n: number } | null>(null);
+  const [startR] = useState(() => store.state.R);
 
   const advance = async () => {
     setCur(null);
@@ -143,7 +167,10 @@ export function Train({ onExit }: { onExit: () => void }) {
     try {
       const s = store.state;
       if (!s.ratingKnown && s.placement.length >= 20) {
-        await store.emit({ type: 'placementDone', payload: { R: placementResult(s) } });
+        const R = placementResult(s);
+        await store.emit({ type: 'placementDone', payload: { R } });
+        // mostra o resultado do nivelamento antes de seguir
+        return setPlaced({ R: Math.round(R), right: s.placement.filter((a) => a.success).length, n: s.placement.length });
       }
       // tema novo (ou Woodpecker/Simulação) começa pela apresentação
       await store.runAuto();
@@ -173,12 +200,22 @@ export function Train({ onExit }: { onExit: () => void }) {
         </div>
       </div>
     );
+  if (placed)
+    return (
+      <div class="card">
+        <h2>Nivelamento concluído</h2>
+        <p>Você acertou <strong>{placed.right} de {placed.n}</strong>. Seu rating inicial ficou em <strong>{placed.R}</strong>.</p>
+        <p class="small muted">Ele se ajusta sozinho conforme você treina: só a primeira tentativa em cada puzzle novo conta.</p>
+        <button class="primary" data-primary onClick={() => { setPlaced(null); advance(); }}>Continuar</button>
+      </div>
+    );
   if (intro) return <IntroGate introKey={intro} onStart={() => { setIntro(null); advance(); }} onExit={onExit} />;
   if (!cur) return <div class="center muted">Carregando…</div>;
   if (cur.kind === 'offerExtra')
     return (
       <div class="card">
         <h2>Cota do dia cumprida</h2>
+        <SessionSummary id={ctx.current.id} startR={startR} />
         <p>Você pode continuar com até 20 puzzles a mais hoje (contam para a métrica, não para os dias).</p>
         <div class="row">
           <button class="primary" onClick={() => { ctx.current.continueExtra = true; advance(); }}>Continuar</button>
@@ -198,7 +235,7 @@ export function Train({ onExit }: { onExit: () => void }) {
       <div class="card">
         <h2>Sessão encerrada</h2>
         <p>{cur.kind === 'done' ? DONE_TEXT[cur.reason] : ''}</p>
-        <p class="muted">{count} puzzles nesta sessão.</p>
+        {sessionStats(ctx.current.id).n ? <SessionSummary id={ctx.current.id} startR={startR} /> : <p class="muted">{count} puzzles nesta sessão.</p>}
         <button class="primary" onClick={onExit}>Voltar</button>
       </div>
     );
@@ -236,6 +273,17 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   const [calcNote, setCalcNote] = useState<string | null>(null);
   const [result, setResult] = useState<boolean | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // lance errado jogado e o lance certo naquela posição (mostrados no diagnóstico)
+  const [wrong, setWrong] = useState<{ played: string; best: string } | null>(null);
+  const noteWrong = (m: Move) => {
+    const g = game.current;
+    const best = g.solution[g.ply];
+    try {
+      setWrong({ played: makeSan(g.pos, m), best: best ? makeSan(g.pos, best) : '' });
+    } catch {
+      /* só informativo */
+    }
+  };
   const lastSuccess = useRef(false);
   const [promo, setPromo] = useState<{ from: Key; to: Key } | null>(null);
   const [fen, setFen] = useState(fenOf(game.current));
@@ -333,6 +381,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     if (r.lastMove) setLastMove(chessgroundMove(r.lastMove) as Key[]);
     // o jogo já avançou: sai do rascunho antes de gravar (se a gravação falhar, o "Tentar de novo" não reaplica a linha)
     if (r.outcome === 'wrong' || r.outcome === 'solved') {
+      if (r.outcome === 'wrong') noteWrong(calcLine[r.applied]);
       setStage('play');
       return void finish(r.outcome === 'solved');
     }
@@ -357,7 +406,9 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       setCalcLine((l) => [...l, asNormal(parseSquare(from)!, parseSquare(to)!, role)]);
       return;
     }
-    const res = playUser(g, asNormal(parseSquare(from)!, parseSquare(to)!, role));
+    const move = asNormal(parseSquare(from)!, parseSquare(to)!, role);
+    const res = playUser(g, move);
+    if (res === 'wrong') noteWrong(move);
     setFen(fenOf(g));
     setLastMove([from, to]);
     if (res === 'wrong') return void finish(false);
@@ -414,6 +465,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   }, [fen, stage, promo, lastMove, calcPos, saveError]);
 
   const th = themeByKey(pick.theme);
+  // depois de um erro, a solução aparece no tabuleiro principal (diagnóstico e revisão)
+  const showSolution = result === false && (stage === 'diagnose' || stage === 'review');
   const secs = (clock.current.ms / 1000).toFixed(0);
   void tick;
 
@@ -424,7 +477,9 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
         <div>
           <strong>{pick.phase === 'simulation' || pick.phase === 'placement' ? PHASE_LABEL[pick.phase] : themeName(pick.theme)}</strong>
           <div class="muted small">
-            {PHASE_LABEL[pick.phase]} {SLOT_LABEL[pick.slot] && `· ${SLOT_LABEL[pick.slot]}`}
+            {pick.phase === 'placement'
+              ? `Puzzle ${Math.min(20, s.placement.length + (result === null ? 1 : 0))} de 20`
+              : <>{PHASE_LABEL[pick.phase]} {SLOT_LABEL[pick.slot] && `· ${SLOT_LABEL[pick.slot]}`}</>}
             {pick.cycle ? ` · ciclo ${pick.cycle}` : ''}
           </div>
         </div>
@@ -435,12 +490,14 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
 
       <div class="train-body">
       <div class="board-col">
-      <div class={`board-area ${stage === 'calc' ? 'sandbox' : ''}`} hidden={stage === 'review' && result === false}>
+      {showSolution && <SolutionStepper puzzle={pick.puzzle} keys main />}
+      <div class={`board-area ${stage === 'calc' ? 'sandbox' : ''}`} hidden={showSolution}>
         <Board config={config} onApi={(a) => (api.current = a)} />
         {promo && (
           <div class="promo">
             {(['queen', 'knight', 'rook', 'bishop'] as Role[]).map((r) => (
               <button onClick={() => { const p = promo; setPromo(null); onMove(p.from, p.to, r); }}>
+                <span class="glyph">{(orientation === 'white' ? { queen: '♕', knight: '♘', rook: '♖', bishop: '♗' } : { queen: '♛', knight: '♞', rook: '♜', bishop: '♝' })[r as 'queen']}</span>
                 {{ queen: 'Dama', knight: 'Cavalo', rook: 'Torre', bishop: 'Bispo' }[r as string]}
               </button>
             ))}
@@ -463,7 +520,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
           <div class="row">
             <button disabled={!calcLine.length} onClick={() => setCalcLine((l) => l.slice(0, -1))}>Desfazer</button>
             <button disabled={!calcLine.length} onClick={() => setCalcLine([])}>Recomeçar</button>
-            <button class="primary" data-primary onClick={submitCalc}>Calculei a linha</button>
+            <button class="primary" data-primary disabled={!calcLine.length} onClick={submitCalc}>Calculei a linha</button>
           </div>
           <p class="small muted">Só os seus lances decidem o acerto. Prever outra defesa não reprova: a linha para ali e você continua.</p>
         </div>
@@ -480,6 +537,9 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       {stage === 'diagnose' && (
         <div class="card">
           <h3 class="bad">Errou. O que aconteceu?</h3>
+          {wrong && (
+            <p class="small">Você jogou <strong>{wrong.played}</strong>{wrong.best && <>; o lance certo era <strong>{wrong.best}</strong></>}. Veja a solução no tabuleiro.</p>
+          )}
           <div class="grid2">
             {CATEGORIES.map(([key, label, hint], i) => (
               <button
@@ -500,11 +560,16 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
               </button>
             ))}
           </div>
+          <button class="ghost small" onClick={() => setStage('review')}>Pular (não sei dizer)</button>
         </div>
       )}
 
       {stage === 'review' && (
-        <Review pick={pick} success={!!result} grade={calcResult.current?.grade ?? null} preconditions={th?.preconditions} onNext={onDone} />
+        <Review
+          pick={pick} success={!!result} grade={calcResult.current?.grade ?? null} preconditions={th?.preconditions} onNext={onDone}
+          slow={!!result && clock.current.ms >= cutFor(pick.puzzle.len, s.progress?.start.cutMs ?? (s.settings.cutMs as number | undefined) ?? 20_000)}
+          timeMs={clock.current.ms}
+        />
       )}
       </div>
       </div>
@@ -512,8 +577,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   );
 }
 
-function Review({ pick, success, grade, preconditions, onNext }: {
-  pick: Pick; success: boolean; grade: string | null; preconditions?: string; onNext: () => void;
+function Review({ pick, success, grade, preconditions, onNext, slow, timeMs }: {
+  pick: Pick; success: boolean; grade: string | null; preconditions?: string; onNext: () => void; slow: boolean; timeMs: number;
 }) {
   const sans = useMemo(() => solutionSan(pick.puzzle.fen, pick.puzzle.moves), [pick.puzzle.id]);
   const [excluded, setExcluded] = useState(false);
@@ -521,9 +586,12 @@ function Review({ pick, success, grade, preconditions, onNext }: {
     <div class="card">
       <h3 class={success ? 'good' : 'bad'}>{success ? 'Correto!' : 'Solução'}</h3>
       {grade && <p class="small">Cálculo: <strong>{{ complete: 'linha completa', partial: 'parcial', wrong: 'lance errado' }[grade]}</strong></p>}
-      {success ? <p class="moves">{sans.join(' ')}</p> : <SolutionStepper puzzle={pick.puzzle} />}
+      {success && <p class="moves">{sans.join(' ')}</p>}
+      {slow && (
+        <p class="small notice-text">Certo, mas em {Math.round(timeMs / 1000)}s: acima do corte de tempo, então não conta como rápido na métrica.</p>
+      )}
       {preconditions && !success && (
-        <p class="small"><strong>Pré-condições:</strong> {preconditions}</p>
+        <p class="small"><strong>Quando funciona:</strong> {preconditions}</p>
       )}
       <p class="small muted">
         Puzzle {pick.puzzle.id} · rating {pick.puzzle.rating} ·{' '}

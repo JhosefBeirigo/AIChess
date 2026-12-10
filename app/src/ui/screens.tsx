@@ -17,6 +17,8 @@ import type { SettingKey } from '../core/types';
 const PHASE: Record<string, string> = { immersion: 'Imersão', deepening: 'Aprofundamento', consolidation: 'Consolidação' };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const todayNum = () => dayOf(Date.now(), tzOffsetNow());
+const validRating = (v: string) => v.trim() !== '' && +v >= 400 && +v <= 3500;
+const clampRating = (v: number) => Math.round(Math.min(3500, Math.max(400, v)));
 
 function quotaText(s: State): string {
   const p = s.progress!;
@@ -35,7 +37,9 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
   const lastBackup = s.settings.lastBackup as number | undefined;
   const sync = getSyncConfig();
   const synced = !!sync?.lastSync && Date.now() - sync.lastSync < 7 * 86_400_000;
-  const backupOld = !synced && st.events.length > 50 && (!lastBackup || Date.now() - lastBackup > 7 * 86_400_000);
+  // sem backup nenhum, conta a partir do primeiro uso (não avisa quem começou ontem)
+  const firstUse = st.events.reduce((m, e) => Math.min(m, e.ts), Date.now());
+  const backupOld = !synced && st.events.length > 50 && Date.now() - (lastBackup ?? firstUse) > 7 * 86_400_000;
 
   if (!s.ratingKnown)
     return (
@@ -44,13 +48,14 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
           <h2>Bem-vindo ao AIChess</h2>
           <p>Para calibrar a dificuldade, informe seu rating de <strong>puzzles</strong> do Lichess (não o de partidas) ou faça o nivelamento com 20 puzzles.</p>
           <div class="row">
-            <input type="number" inputMode="numeric" min={400} max={3200} placeholder="Ex.: 1500" value={rating}
+            <input type="number" inputMode="numeric" min={400} max={3500} placeholder="Ex.: 1500" value={rating}
               onInput={(e) => setRating((e.target as HTMLInputElement).value)} />
-            <button class="primary" disabled={!(+rating >= 400 && +rating <= 3200)}
-              onClick={async () => { await store.emit({ type: 'settingSet', payload: { key: 'rating', value: Math.round(+rating) } }); await store.runAuto(); }}>
+            <button class="primary" disabled={!validRating(rating)}
+              onClick={async () => { await store.emit({ type: 'settingSet', payload: { key: 'rating', value: clampRating(+rating) } }); await store.runAuto(); }}>
               Salvar
             </button>
           </div>
+          {rating !== '' && !validRating(rating) && <p class="small bad">Use um número entre 400 e 3500.</p>}
           <p class="muted small">ou busque pelo seu usuário do Lichess</p>
           <LichessImport />
           <p class="muted small">ou</p>
@@ -64,7 +69,7 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
   return (
     <div class="stack">
       {cut && <CutCard />}
-      {backupOld && <div class="card notice small">Seu último backup tem mais de 7 dias. Ative a sincronização ou exporte em Config., principalmente se usa outro aparelho.</div>}
+      {backupOld && <div class="card notice small">{lastBackup ? 'Seu último backup tem mais de 7 dias.' : 'Você ainda não fez backup.'} Ative a sincronização ou exporte em Config., principalmente se usa outro aparelho.</div>}
       {sync?.lastError && <div class="card notice small bad">Sincronização: {sync.lastError}</div>}
 
       <div class="card hero">
@@ -72,7 +77,8 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
           <>
             <div class="muted small">Bloco {themeByKey(p.start.theme)!.block} · tema {p.index + 1}/{THEMES.length}{p.start.cycle === 2 ? ' · ciclo repetido' : ''}</div>
             <h2 class="link" onClick={() => onTheme(p.start.theme)}>{themeName(p.start.theme)}</h2>
-            <p>{PHASE[p.phase]} · dia {Math.min(p.daysDone + 1, requiredDays(p))}/{requiredDays(p)}{p.extensions ? ` (+${p.extensions} extensão)` : ''}</p>
+            {/* cota de hoje já contada: hoje foi o dia `daysDone`, não o seguinte */}
+            <p>{PHASE[p.phase]} · dia {Math.min(s.lastDayCounted === todayNum() ? Math.max(1, p.daysDone) : p.daysDone + 1, requiredDays(p))} de {requiredDays(p)}{p.extensions ? ` (+${p.extensions} extensão)` : ''}</p>
             <p class="small">{quotaText(s)}</p>
           </>
         ) : wp ? (
@@ -89,9 +95,9 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
         ) : (
           <p>Preparando o próximo tema…</p>
         )}
-        <p class="small muted">Revisões pendentes: {due} · R = {Math.round(s.R)}</p>
+        <p class="small muted">Revisões pendentes: {due} · seu rating: {Math.round(s.R)}</p>
         {s.progress && pauseDays(s, todayNum()) > 2 && <p class="small">Você ficou mais de 2 dias fora: a sessão começa com 15 min de revisão do tema.</p>}
-        <button class="primary big" onClick={onTrain}>{pendingIntro(s) ? 'Conhecer o novo tema' : 'Começar sessão'}</button>
+        <button class="primary big" data-start onClick={onTrain}>{pendingIntro(s) ? 'Conhecer o novo tema' : 'Começar sessão'}</button>
       </div>
       {woodpeckerDue(s) !== null && !wp && <p class="muted small">Woodpecker do bloco em preparação.</p>}
     </div>
@@ -146,6 +152,7 @@ function LichessImport() {
 /** Firefox: instalação pelo menu (não há prompt automático) e armazenamento persistente. */
 function DeviceCard() {
   const [persisted, setPersisted] = useState<boolean | null>(null);
+  const [denied, setDenied] = useState(false);
   useEffect(() => {
     isPersisted().then(setPersisted);
   }, []);
@@ -164,10 +171,13 @@ function DeviceCard() {
       </p>
       {persisted === false &&
         (persistenceAvailable() ? (
-          <button onClick={async () => setPersisted(await requestPersistence())}>Proteger meus dados</button>
+          <button onClick={async () => { const ok = await requestPersistence(); setPersisted(ok); if (!ok) setDenied(true); }}>Proteger meus dados</button>
         ) : (
           <p class="small muted">Disponível só no endereço com HTTPS (o app publicado), não pelo IP da rede local.</p>
         ))}
+      {denied && !persisted && (
+        <p class="small muted">O Firefox não concedeu agora. No PC ele mostra um aviso no canto da barra de endereço; no Android, concede sozinho quando o app está instalado na tela inicial.</p>
+      )}
     </div>
   );
 }
@@ -304,12 +314,12 @@ function Coverage({ s, theme }: { s: State; theme: string }) {
 function Spark({ points }: { points: number[] }) {
   if (points.length < 2) return null;
   const lo = Math.min(...points), hi = Math.max(...points), span = hi - lo || 1;
-  const d = points.map((y, i) => `${(i / (points.length - 1)) * 300},${60 - ((y - lo) / span) * 56 - 2}`).join(' ');
+  const d = points.map((y, i) => `${44 + (i / (points.length - 1)) * 254},${60 - ((y - lo) / span) * 52 - 4}`).join(' ');
   return (
     <svg viewBox="0 0 300 60" class="spark" role="img" aria-label="Evolução de R">
       <polyline points={d} fill="none" stroke="currentColor" stroke-width="2" />
-      <text x="2" y="10" class="small">{Math.round(hi)}</text>
-      <text x="2" y="58" class="small">{Math.round(lo)}</text>
+      <text x="0" y="11" class="small">{Math.round(hi)}</text>
+      <text x="0" y="58" class="small">{Math.round(lo)}</text>
     </svg>
   );
 }
@@ -328,10 +338,10 @@ export function Progress({ onTheme }: { onTheme: (k: string) => void }) {
     return (
       <tr class={active ? 'active' : ''} onClick={() => onTheme(t.key)}>
         <td>{i + 1}</td>
-        <td>{t.label}<div class="muted small">{t.key}</div></td>
+        <td>{t.label}</td>
         <td>{done ? (done.pending ? <span class="bad">pendente{done.deferred ? ' (reteste adiado)' : ''}</span> : <span class="good">ok</span>) : active ? PHASE[s.progress!.phase] : ''}</td>
         <td>{s.rt[t.key] ? Math.round(s.rt[t.key]) : ''}</td>
-        <td>{m && m.n ? `${pct(m.accuracy)} · ${pct(m.fastRate)} rápidos (${m.n})` : h.length ? `${pct(h.filter((a) => a.success).length / h.length)} (${h.length})` : ''}</td>
+        <td>{m && m.n ? `${pct(m.accuracy)} · ${pct(m.fastRate)}` : h.length ? pct(h.filter((a) => a.success).length / h.length) : ''}</td>
       </tr>
     );
   };
@@ -339,20 +349,21 @@ export function Progress({ onTheme }: { onTheme: (k: string) => void }) {
   return (
     <div class="stack">
       <div class="card">
-        <h2>R = {Math.round(s.R)}</h2>
+        <h2>{s.ratingKnown ? <>Seu rating: {Math.round(s.R)}</> : 'Rating ainda não calibrado'}</h2>
         <Spark points={s.ratingHistory.map((r) => r.R)} />
         <p class="small muted">{s.daysStudied.size} dias de estudo · {[...s.seen.keys()].length} puzzles vistos</p>
       </div>
       <div class="card">
         <h3>Temas</h3>
-        <table class="themes">
-          <thead><tr><th>#</th><th>Tema</th><th>Status</th><th>R_t</th><th>Métrica (acerto · rapidez)</th></tr></thead>
+        <p class="small muted">Rating: o seu rating dentro do tema. Toque num tema para estudar a teoria.</p>
+        <div class="table-scroll"><table class="themes">
+          <thead><tr><th>#</th><th>Tema</th><th>Status</th><th>Rating</th><th>Acerto · rápidos</th></tr></thead>
           <tbody>{THEMES.map(row)}</tbody>
-        </table>
+        </table></div>
         {s.progress && (() => {
           const m = currentMetric(s.progress);
           return m.n ? (
-            <p class="small">Bloco atual: acerto {m.correct}/{m.n} {m.accuracyOk ? '✓' : '✗'} · rápidos {m.fast}/{m.correct} {m.timeOk ? '✓' : '✗'} (meta {pct(s.progress.start.goal)}{s.progress.start.goal < 0.9 ? ', ajustada' : ''}; corte {s.progress.start.cutMs / 1000}s)</p>
+            <p class="small">Tema atual: acerto {m.correct}/{m.n} {m.accuracyOk ? '✓' : '✗'} · rápidos {m.fast}/{m.correct} {m.timeOk ? '✓' : '✗'} (meta {pct(s.progress.start.goal)}{s.progress.start.goal < 0.9 ? ', ajustada' : ''}; corte {s.progress.start.cutMs / 1000}s)</p>
           ) : null;
         })()}
       </div>
@@ -401,6 +412,7 @@ export function Settings({ onGuide }: { onGuide: () => void }) {
   const st = useStore();
   const s = st.state;
   const [msg, setMsg] = useState('');
+  const [ratingMsg, setRatingMsg] = useState('');
   const set = (key: SettingKey, value: number | boolean) =>
     store.emit({ type: 'settingSet', payload: { key, value } });
 
@@ -435,8 +447,14 @@ export function Settings({ onGuide }: { onGuide: () => void }) {
   };
   const doImport = async (file: File) => {
     try {
-      const added = await store.importBackup(JSON.parse(await file.text()) as Backup);
-      setMsg(`Importação concluída: ${added} eventos novos.`);
+      let data: Backup;
+      try {
+        data = JSON.parse(await file.text()) as Backup;
+      } catch {
+        return setMsg('Este arquivo não é um backup do AIChess (ou está corrompido). Nada foi importado.');
+      }
+      const added = await store.importBackup(data);
+      setMsg(added ? `Importação concluída: ${added} eventos novos.` : 'Nada novo: este backup já estava todo neste aparelho.');
     } catch (e) {
       setMsg((e as Error).message);
     }
@@ -446,11 +464,20 @@ export function Settings({ onGuide }: { onGuide: () => void }) {
     <div class="stack">
       <div class="card">
         <h3>Rating (R)</h3>
-        <p class="small muted">Atual: {Math.round(s.R)}. Mudar R afeta só temas ainda não iniciados.</p>
-        <form class="row" onSubmit={(e) => { e.preventDefault(); const v = +(e.currentTarget.elements.namedItem('r') as HTMLInputElement).value; if (v >= 400) set('rating', Math.round(v)); }}>
-          <input name="r" type="number" min={400} max={3200} placeholder={String(Math.round(s.R))} />
+        <p class="small muted">{s.ratingKnown ? `Atual: ${Math.round(s.R)}.` : 'Ainda não calibrado.'} Mudar o rating afeta só temas ainda não iniciados.</p>
+        <form class="row" onSubmit={async (e) => {
+          e.preventDefault();
+          const input = e.currentTarget.elements.namedItem('r') as HTMLInputElement;
+          if (!validRating(input.value)) return setRatingMsg('Use um número entre 400 e 3500.');
+          const v = clampRating(+input.value);
+          await set('rating', v);
+          input.value = '';
+          setRatingMsg(`Rating definido: ${v}.`);
+        }}>
+          <input name="r" type="number" inputMode="numeric" min={400} max={3500} placeholder={String(Math.round(s.R))} onInput={() => setRatingMsg('')} />
           <button>Definir</button>
         </form>
+        {ratingMsg && <p class="small">{ratingMsg}</p>}
         <LichessImport />
       </div>
       <BoardPicker />
@@ -472,7 +499,7 @@ export function Settings({ onGuide }: { onGuide: () => void }) {
         <p class="small muted">Exporte num aparelho e importe no outro. A importação une os dois históricos.</p>
         <div class="row">
           <button onClick={doExport}>Exportar</button>
-          <label class="button">Importar<input type="file" accept="application/json" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) doImport(f); }} /></label>
+          <label class="button">Importar<input type="file" accept="application/json" hidden onChange={(e) => { const el = e.target as HTMLInputElement; const f = el.files?.[0]; el.value = ''; if (f) { setMsg('Importando…'); doImport(f); } }} /></label>
         </div>
         {msg && <p class="small">{msg}</p>}
       </div>

@@ -38,12 +38,14 @@ export function applyBoardTheme(key = boardThemeKey()) {
     el.id = 'board-theme';
     document.head.appendChild(el);
   }
-  // coordenadas: cor da casa oposta, como no Lichess
+  // Coordenadas na cor da casa oposta, como no Lichess. Os números ficam na coluna da esquerda
+  // (a1 escura para as brancas, h8 escura para as pretas) e as letras na fileira de baixo.
+  // Ordem no DOM: fileiras 1→8 e colunas a→h, nas duas orientações.
   el.textContent = `
 cg-board { background-color: ${t.light}; background-image: ${svg(t.light, t.dark)}; }
-.orientation-white .ranks :nth-child(odd), .orientation-white .files :nth-child(even),
-.orientation-black .ranks :nth-child(even), .orientation-black .files :nth-child(odd) { color: ${t.dark}; }
-.orientation-white .ranks :nth-child(even), .orientation-white .files :nth-child(odd),
-.orientation-black .ranks :nth-child(odd), .orientation-black .files :nth-child(even) { color: ${t.light}; }
+.orientation-white .ranks :nth-child(odd), .orientation-white .files :nth-child(odd),
+.orientation-black .ranks :nth-child(even), .orientation-black .files :nth-child(even) { color: ${t.light}; }
+.orientation-white .ranks :nth-child(even), .orientation-white .files :nth-child(even),
+.orientation-black .ranks :nth-child(odd), .orientation-black .files :nth-child(odd) { color: ${t.dark}; }
 `;
 }

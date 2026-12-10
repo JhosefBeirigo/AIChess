@@ -26,10 +26,14 @@ function App() {
     store.init();
   }, []);
 
-  // Botão "voltar" do Android: fecha o treino, o card de tema ou o guia, em vez de sair do app.
-  // `pushed` diz se a entrada extra do histórico é nossa; não dá para confiar só em history.state
-  // (o "avançar" do PC volta para ela sem nenhum overlay aberto).
-  const overlay = training || !!theme || (guide && !!localStorage.getItem('aichess.onboarded'));
+  // Botão "voltar" do Android: fecha o que estiver por cima (treino, tema, guia) e, numa aba
+  // que não seja Hoje, volta para Hoje; só sai do app a partir de Hoje.
+  // Uma única entrada extra no histórico; `pushed` diz se ela é nossa (não dá para confiar só em
+  // history.state: o "avançar" do PC volta para ela sem nada aberto).
+  const guideOverlay = guide && !!localStorage.getItem('aichess.onboarded');
+  const overlay = training || !!theme || guideOverlay || tab !== 'today';
+  const view = useRef({ training, theme, guideOverlay, tab });
+  view.current = { training, theme, guideOverlay, tab };
   const pushed = useRef(false);
   useEffect(() => {
     if (overlay && !pushed.current) {
@@ -43,13 +47,29 @@ function App() {
   useEffect(() => {
     const onPop = () => {
       if (pushed.current && !history.state?.aichess) {
-        // "voltar" com um overlay aberto
+        // "voltar" com algo aberto: fecha só a camada de cima
         pushed.current = false;
-        setTraining(false);
-        setTheme(null);
-        setGuide((g) => (g && localStorage.getItem('aichess.onboarded') ? false : g));
+        const v = view.current;
+        let rest: boolean;
+        if (v.training) {
+          setTraining(false);
+          rest = !!v.theme || v.guideOverlay || v.tab !== 'today';
+        } else if (v.theme) {
+          setTheme(null);
+          rest = v.guideOverlay || v.tab !== 'today';
+        } else if (v.guideOverlay) {
+          setGuide(false);
+          rest = v.tab !== 'today';
+        } else {
+          setTab('today');
+          rest = false;
+        }
+        if (rest) {
+          history.pushState({ aichess: 1 }, '');
+          pushed.current = true;
+        }
       } else if (!pushed.current && history.state?.aichess) {
-        // "avançar" (ou recarregar) caiu na entrada extra sem overlay: desfaz
+        // "avançar" (ou recarregar) caiu na entrada extra sem nada aberto: desfaz
         history.back();
       }
     };
@@ -57,6 +77,22 @@ function App() {
     if (history.state?.aichess) history.back(); // recarregou a página com a entrada extra
     return () => removeEventListener('popstate', onPop);
   }, []);
+  // PC: Enter na tela Hoje começa a sessão
+  useEffect(() => {
+    if (training || theme || guide || tab !== 'today') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      if (t && t !== document.body && t.closest('input, textarea, select, button, a, label')) return;
+      const b = document.querySelector('[data-start]') as HTMLButtonElement | null;
+      if (b) {
+        e.preventDefault();
+        b.click();
+      }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [training, theme, guide, tab]);
   if (!st.ready) return <main class="center muted">Carregando…</main>;
   if (st.error) return <main><div class="card bad">Erro: {st.error}</div></main>;
   if (guide)
