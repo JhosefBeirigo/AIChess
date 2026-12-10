@@ -9,7 +9,7 @@ import { dayOf, tzOffsetNow } from '../core/rules';
 import { exportBackup, type Backup } from '../data/db';
 import { fetchPuzzleRating, type LichessPuzzleRating } from '../data/lichess';
 import { getSyncConfig, setSyncConfig, TOKEN_URL } from '../data/sync';
-import { isPersisted, requestPersistence } from '../data/persist';
+import { isPersisted, persistenceAvailable, requestPersistence } from '../data/persist';
 import { applyBoardTheme, BOARD_THEMES, boardThemeKey } from './boardTheme';
 import { store, useStore } from '../store';
 import type { SettingKey } from '../core/types';
@@ -162,9 +162,12 @@ function DeviceCard() {
         Armazenamento persistente: {persisted === null ? '…' : persisted ? <span class="good">ativo</span> : <span class="bad">não ativo</span>}.{' '}
         {!persisted && 'Sem ele, o navegador pode apagar o progresso se faltar espaço.'}
       </p>
-      {persisted === false && (
-        <button onClick={async () => setPersisted(await requestPersistence())}>Proteger meus dados</button>
-      )}
+      {persisted === false &&
+        (persistenceAvailable() ? (
+          <button onClick={async () => setPersisted(await requestPersistence())}>Proteger meus dados</button>
+        ) : (
+          <p class="small muted">Disponível só no endereço com HTTPS (o app publicado), não pelo IP da rede local.</p>
+        ))}
     </div>
   );
 }

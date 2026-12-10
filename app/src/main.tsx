@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { registerSW } from 'virtual:pwa-register';
 import { store, useStore } from './store';
 import { Progress, Settings, ThemeCard, Today, WoodpeckerView } from './ui/screens';
@@ -27,19 +27,34 @@ function App() {
   }, []);
 
   // Botão "voltar" do Android: fecha o treino, o card de tema ou o guia, em vez de sair do app.
+  // `pushed` diz se a entrada extra do histórico é nossa; não dá para confiar só em history.state
+  // (o "avançar" do PC volta para ela sem nenhum overlay aberto).
   const overlay = training || !!theme || (guide && !!localStorage.getItem('aichess.onboarded'));
+  const pushed = useRef(false);
   useEffect(() => {
-    if (overlay && !history.state?.aichess) history.pushState({ aichess: 1 }, '');
-    if (!overlay && history.state?.aichess) history.back();
+    if (overlay && !pushed.current) {
+      history.pushState({ aichess: 1 }, '');
+      pushed.current = true;
+    } else if (!overlay && pushed.current) {
+      pushed.current = false;
+      history.back();
+    }
   }, [overlay]);
   useEffect(() => {
     const onPop = () => {
-      if (history.state?.aichess) return;
-      setTraining(false);
-      setTheme(null);
-      setGuide((g) => (g && localStorage.getItem('aichess.onboarded') ? false : g));
+      if (pushed.current && !history.state?.aichess) {
+        // "voltar" com um overlay aberto
+        pushed.current = false;
+        setTraining(false);
+        setTheme(null);
+        setGuide((g) => (g && localStorage.getItem('aichess.onboarded') ? false : g));
+      } else if (!pushed.current && history.state?.aichess) {
+        // "avançar" (ou recarregar) caiu na entrada extra sem overlay: desfaz
+        history.back();
+      }
     };
     addEventListener('popstate', onPop);
+    if (history.state?.aichess) history.back(); // recarregou a página com a entrada extra
     return () => removeEventListener('popstate', onPop);
   }, []);
   if (!st.ready) return <main class="center muted">Carregando…</main>;

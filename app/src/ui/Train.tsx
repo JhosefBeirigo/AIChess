@@ -107,13 +107,21 @@ export function Train({ onExit }: { onExit: () => void }) {
     store.training = true;
     // celular: a tela não apaga no meio de um puzzle (Screen Wake Lock, Firefox 126+)
     let lock: WakeLockSentinel | null = null;
+    let disposed = false;
     const acquire = () => {
-      if (document.visibilityState === 'visible')
-        navigator.wakeLock?.request('screen').then((l) => (lock = l)).catch(() => {});
+      if (document.visibilityState !== 'visible') return;
+      navigator.wakeLock
+        ?.request('screen')
+        .then((l) => {
+          if (disposed) void l.release(); // a sessão fechou antes da trava chegar
+          else lock = l;
+        })
+        .catch(() => {});
     };
     acquire();
     document.addEventListener('visibilitychange', acquire);
     return () => {
+      disposed = true;
       document.removeEventListener('visibilitychange', acquire);
       lock?.release().catch(() => {});
       // ao sair da sessão (botão ✕, "Voltar" ou o "voltar" do Android), sincroniza em segundo plano
@@ -217,6 +225,9 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   const calcMs = useRef(0);
   const api = useRef<Api | null>(null);
   const attemptId = useRef<string | null>(null);
+  // evita gravar dois eventos (duplo toque, Enter repetido) enquanto um emit está em andamento
+  const busy = useRef(false);
+  const mountedAt = useRef(performance.now());
   const calcMode = pick.calcRequired;
   const [stage, setStage] = useState<Stage>(calcMode ? 'calc' : 'play');
   // modo cálculo: linha jogada no tabuleiro de rascunho (os dois lados)
@@ -240,7 +251,11 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   // PC: atalhos de teclado (Enter = ação principal, 1–4 = diagnóstico, Backspace = desfazer no rascunho)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
+      // tecla segurada não repete a ação, e um Enter duplo em "Próximo" não pula o cálculo do puzzle seguinte
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || busy.current || performance.now() - mountedAt.current < 400) return;
+      // com o foco num botão/link/campo, Enter e Espaço ficam com ele
+      const t = e.target as HTMLElement | null;
+      if (t && t !== document.body && t.closest('input, textarea, select, button, a, [contenteditable]')) return;
       const click = (sel: string) => (document.querySelector(sel) as HTMLButtonElement | null)?.click();
       if (e.key === 'Enter') click('.train [data-primary]:not([disabled])');
       else if (stage === 'diagnose' && /^[1-4]$/.test(e.key)) click(`.train [data-diag="${e.key}"]`);
@@ -253,6 +268,16 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   }, [stage]);
 
   const finish = async (success: boolean) => {
+    if (busy.current || result !== null) return;
+    busy.current = true;
+    try {
+      await record(success);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const record = async (success: boolean) => {
     clock.current.pause();
     if (!success) navigator.vibrate?.(120);
     setResult(success);
@@ -284,6 +309,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
   }, [calcLine]);
 
   const submitCalc = () => {
+    if (busy.current || stage !== 'calc') return;
     calcMs.current = clock.current.ms;
     if (!calcLine.length) return setStage('play');
     const g = game.current;
@@ -436,8 +462,14 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
               <button
                 data-diag={i + 1}
                 onClick={async () => {
-                  await store.emit({ type: 'errorTagged', payload: { attemptId: attemptId.current!, category: key } });
-                  setStage('review');
+                  if (busy.current) return;
+                  busy.current = true;
+                  try {
+                    await store.emit({ type: 'errorTagged', payload: { attemptId: attemptId.current!, category: key } });
+                    setStage('review');
+                  } finally {
+                    busy.current = false;
+                  }
                 }}
               >
                 <strong>{label} <kbd class="desktop-only">{i + 1}</kbd></strong>
