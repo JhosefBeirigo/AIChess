@@ -54,13 +54,7 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
   const wp = s.woodpecker;
   return (
     <div class="stack">
-      {cut && (
-        <div class="card notice">
-          <p>No Bloco 0, 80% dos seus acertos levaram até {cut / 1000}s. Ajustar o corte de tempo de 20s para {cut / 1000}s (×1,5 em puzzles de 2 lances)?</p>
-          <button onClick={() => store.emit({ type: 'settingSet', payload: { key: 'cutMs', value: cut } })}>Ajustar</button>
-          <button class="ghost" onClick={() => store.emit({ type: 'settingSet', payload: { key: 'cutMs', value: 20_000 } })}>Manter 20s</button>
-        </div>
-      )}
+      {cut && <CutCard />}
       {backupOld && <div class="card notice small">Seu último backup tem mais de 7 dias. Exporte em Configurações, principalmente se usa outro aparelho.</div>}
 
       <div class="card hero">
@@ -90,6 +84,31 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
         <button class="primary big" onClick={onTrain}>Começar sessão</button>
       </div>
       {woodpeckerDue(s) !== null && !wp && <p class="muted small">Woodpecker do bloco em preparação.</p>}
+    </div>
+  );
+}
+
+/** Proposta de calibração do corte de tempo (§3.2). O próximo tema espera a resposta. */
+export function CutCard({ onAnswered }: { onAnswered?: () => void }) {
+  const s = useStore().state;
+  const cut = proposedCut(s);
+  if (!cut) return null;
+  const current = ((s.settings.cutMs as number | undefined) ?? 20_000) / 1000;
+  const answer = async (value: number) => {
+    await store.emit({ type: 'settingSet', payload: { key: 'cutMs', value } });
+    if (cut.stage === 2) await store.emit({ type: 'settingSet', payload: { key: 'cutReview', value: true } });
+    await store.runAuto();
+    onAnswered?.();
+  };
+  return (
+    <div class="card notice">
+      <h3>Corte de tempo</h3>
+      <p>{cut.reason} Ajustar o corte de {current}s para {cut.value / 1000}s (×1,5 em puzzles de 2 lances)?</p>
+      <p class="small muted">O próximo tema começa depois da sua resposta e usa o corte escolhido.</p>
+      <div class="row">
+        <button class="primary" onClick={() => answer(cut.value)}>Ajustar para {cut.value / 1000}s</button>
+        <button onClick={() => answer(current * 1000)}>Manter {current}s</button>
+      </div>
     </div>
   );
 }
@@ -163,7 +182,7 @@ export function Progress({ onTheme }: { onTheme: (k: string) => void }) {
       <tr class={active ? 'active' : ''} onClick={() => onTheme(t.key)}>
         <td>{i + 1}</td>
         <td>{t.label}<div class="muted small">{t.key}</div></td>
-        <td>{done ? (done.pending ? <span class="bad">pendente</span> : <span class="good">ok</span>) : active ? PHASE[s.progress!.phase] : ''}</td>
+        <td>{done ? (done.pending ? <span class="bad">pendente{done.deferred ? ' (reteste adiado)' : ''}</span> : <span class="good">ok</span>) : active ? PHASE[s.progress!.phase] : ''}</td>
         <td>{s.rt[t.key] ? Math.round(s.rt[t.key]) : ''}</td>
         <td>{m && m.n ? `${pct(m.accuracy)} · ${pct(m.fastRate)} rápidos (${m.n})` : h.length ? `${pct(h.filter((a) => a.success).length / h.length)} (${h.length})` : ''}</td>
       </tr>
@@ -240,12 +259,23 @@ export function Settings() {
 
   const doExport = async () => {
     const b = await exportBackup();
-    const blob = new Blob([JSON.stringify(b)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `aichess-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    const name = `aichess-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const file = new File([JSON.stringify(b)], name, { type: 'application/json' });
+    try {
+      // No iPhone (PWA instalado) o download de blob não é confiável: usa a folha de compartilhamento
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Backup do AIChess' });
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(file);
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+      }
+    } catch (e) {
+      setMsg((e as Error).name === 'AbortError' ? 'Exportação cancelada.' : `Falha ao exportar: ${(e as Error).message}`);
+      return;
+    }
     await set('lastBackup', Date.now());
     setMsg(`Exportados ${b.events.length} eventos e ${b.puzzles.length} puzzles.`);
   };

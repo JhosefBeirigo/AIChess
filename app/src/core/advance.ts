@@ -57,20 +57,51 @@ export function decide(s: State): PhaseDecision | null {
   const block = fullBlocks(p.retest).at(-1) ?? (p.retest.length >= 20 ? p.retest : null);
   if (block && blockMetric(p, block).passed) return { ...base, decision: 'nextTheme', passed: true };
   if (block && p.start.cycle === 1) return { ...base, decision: 'repeatCycle' };
-  return { ...base, decision: 'nextTheme', pending: true };
+  // Sem 20 inéditos para o reteste: a checagem fica adiada e o tema segue como pendente,
+  // com peso dobrado no misto e prioridade no Woodpecker (§3.2, §4.3).
+  return { ...base, decision: 'nextTheme', pending: true, deferred: !block };
 }
 
+export interface CutProposal {
+  stage: 1 | 2;
+  value: number; // ms, para puzzles de 1 lance
+  reason: string;
+}
+
+const roundCut = (ms: number) => Math.min(30_000, Math.ceil(ms / 1000) * 1000);
+
 /**
- * Calibração do corte de tempo (§3.2): devolve o novo corte proposto, em ms, ou null.
- * Só propõe quando o Bloco 0 terminou e o percentil 80 passa do corte atual.
+ * Calibração do corte de tempo (§3.2). Enquanto houver proposta sem resposta, o próximo
+ * tema não começa (orchestrate), para que o corte aceito já valha nele.
+ * Etapa 1: fim do Bloco 0, percentil 80 dos acertos acima do corte atual.
+ * Etapa 2: depois de `fork` e `pin`, se mais de 50% dos blocos reprovaram só pelo tempo.
  */
-export function proposedCut(s: State): number | null {
-  if (!s.done.hangingPiece || !s.done.mateIn1 || s.settings.cutMs !== undefined) return null;
-  const times = ['hangingPiece', 'mateIn1']
-    .flatMap((k) => s.history[k] ?? [])
-    .filter((a) => a.success && a.len <= 1)
-    .map((a) => a.timeMs);
-  if (times.length < QUOTA.retest) return null;
-  const p80 = percentile(times, 0.8);
-  return p80 > cutMsOf(s) ? Math.min(30_000, Math.ceil(p80 / 1000) * 1000) : null;
+export function proposedCut(s: State): CutProposal | null {
+  const cut = cutMsOf(s);
+  if (s.done.hangingPiece && s.done.mateIn1 && s.settings.cutMs === undefined) {
+    const times = ['hangingPiece', 'mateIn1']
+      .flatMap((k) => s.history[k] ?? [])
+      .filter((a) => a.success && a.len <= 1 && a.level === 'B')
+      .map((a) => a.timeMs);
+    const p80 = percentile(times, 0.8);
+    if (times.length >= QUOTA.retest && p80 > cut)
+      return { stage: 1, value: roundCut(p80), reason: `No Bloco 0, 80% dos seus acertos levaram até ${roundCut(p80) / 1000}s.` };
+  }
+  if (s.done.fork && s.done.pin && s.settings.cutReview === undefined) {
+    const attempts = ['fork', 'pin'].flatMap((k) => (s.history[k] ?? []).filter((a) => a.level === 'B'));
+    const blocks = ['fork', 'pin'].flatMap((k) => fullBlocks((s.history[k] ?? []).filter((a) => a.level === 'B')));
+    if (!blocks.length) return null;
+    const timeOnly = blocks.filter((b) => {
+      const m = metric(b, 0.9, cut);
+      return m.accuracyOk && !m.timeOk;
+    }).length;
+    if (timeOnly / blocks.length <= 0.5) return null;
+    // tempos normalizados para 1 lance (o corte de 2 lances é ×1,5)
+    const times = attempts.filter((a) => a.success).map((a) => (a.len > 1 ? a.timeMs / 1.5 : a.timeMs));
+    const value = roundCut(percentile(times, 0.8));
+    return value > cut
+      ? { stage: 2, value, reason: `Em ${timeOnly} de ${blocks.length} blocos de Garfo e Cravada você atingiu o acerto, mas reprovou só pelo tempo.` }
+      : null;
+  }
+  return null;
 }

@@ -14,6 +14,7 @@ export interface Card {
   theme: string;
   basic: boolean;
   len: number;
+  cutMs: number; // corte do tema quando a ficha foi criada
   box: number; // 1..4
   due: number; // dia de calendário
   since: number; // ts da entrada na caixa atual
@@ -63,7 +64,7 @@ export interface State {
   themeIndex: number;
   progress: Progress | null;
   repeat: { theme: string; rt0: number } | null;
-  done: Record<string, { pending: boolean }>;
+  done: Record<string, { pending: boolean; deferred?: boolean }>;
   history: Record<string, Attempt[]>; // primeiras tentativas por tema
   woodpecker: Woodpecker | null;
   blocksDone: Set<number>;
@@ -127,6 +128,7 @@ function applyLeitner(s: State, a: Attempt, day: number) {
       theme: card?.theme ?? a.theme,
       basic: card?.basic ?? a.level === 'B',
       len: a.len,
+      cutMs: card?.cutMs ?? (s.progress?.start.theme === a.theme ? s.progress.start.cutMs : cutMsOf(s)),
       box: 1,
       due: day + INTERVALS[0],
       since: a.ts,
@@ -134,7 +136,7 @@ function applyLeitner(s: State, a: Attempt, day: number) {
     return;
   }
   if (!card || card.due > day) return; // revisão antecipada com acerto não muda nada
-  const slow = card.basic && a.timeMs >= cutFor(card.len, cutMsOf(s));
+  const slow = card.basic && a.timeMs >= cutFor(card.len, card.cutMs);
   if (card.box === INTERVALS.length) {
     if (!slow) s.cards.delete(card.puzzleId);
     else s.cards.set(card.puzzleId, { ...card, due: day + INTERVALS[card.box - 1], since: a.ts });
@@ -201,9 +203,13 @@ function applyAttempt(s: State, id: string, ts: number, p: AttemptPayload) {
 }
 
 /** Critério de encerramento do Woodpecker (§3.8). */
+export const WOODPECKER_MAX_CYCLES = 8;
+
 export function woodpeckerFinished(w: Pick<Woodpecker, 'cycles' | 'puzzles'>): boolean {
   const last = w.cycles.at(-1);
   if (!last) return false;
+  // [Projeto] válvula de saída: sem ela, acerto < 85% prenderia o currículo no Woodpecker
+  if (w.cycles.length >= WOODPECKER_MAX_CYCLES) return true;
   const acc = last.correct / w.puzzles.length;
   if (last.singleSession && acc >= 0.9) return true;
   const prev = w.cycles.at(-2);
@@ -276,7 +282,7 @@ export function apply(s: State, e: AppEvent): State {
         s.repeat = { theme: d.theme, rt0: p.start.rt0 };
         s.progress = null;
       } else {
-        s.done[d.theme] = { pending: !!d.pending };
+        s.done[d.theme] = { pending: !!d.pending, deferred: d.deferred };
         s.themeIndex = p.index + 1;
         s.progress = null;
       }
@@ -308,7 +314,16 @@ export function apply(s: State, e: AppEvent): State {
   return s;
 }
 
-export const fold = (events: AppEvent[]): State => sortEvents(events).reduce(apply, initialState());
+/** Um evento malformado (ex.: backup antigo) é ignorado em vez de quebrar o estado inteiro. */
+export const fold = (events: AppEvent[]): State =>
+  sortEvents(events).reduce((s, e) => {
+    try {
+      return apply(s, e);
+    } catch (err) {
+      console.warn('evento ignorado', e.id, err);
+      return s;
+    }
+  }, initialState());
 
 /** Bloco (1–4) concluído que ainda não teve Woodpecker. */
 export function woodpeckerDue(s: State): number | null {

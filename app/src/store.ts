@@ -1,5 +1,6 @@
 // Estado da aplicação: log de eventos + fold + pacotes carregados.
 import { useEffect, useState } from 'preact/hooks';
+import { MIX, THEMES } from './core/curriculum';
 import { apply, fold, type State } from './core/fold';
 import { nextAuto } from './core/orchestrate';
 import { tzOffsetNow } from './core/rules';
@@ -16,6 +17,7 @@ class Store {
   lookup = new Map<string, Puzzle>();
   error: string | null = null;
   ready = false;
+  private lastTs = 0;
   private listeners = new Set<() => void>();
 
   subscribe(fn: () => void) {
@@ -31,6 +33,7 @@ class Store {
       navigator.storage?.persist?.().catch(() => {});
       const [events, puzzles] = await Promise.all([db.allEvents(), db.allPuzzles()]);
       this.events = events;
+      this.lastTs = events.reduce((m, e) => Math.max(m, e.ts), 0);
       puzzles.forEach((p) => this.lookup.set(p.id, p));
       this.state = fold(events);
       this.manifest = await loadManifest();
@@ -40,6 +43,21 @@ class Store {
     }
     this.ready = true;
     this.notify();
+  }
+
+  /**
+   * Baixa em segundo plano os pacotes que o treino pode pedir em seguida, para que fiquem
+   * no cache do Service Worker e a sessão funcione offline.
+   */
+  prefetch() {
+    if (!this.manifest) return;
+    const s = this.state;
+    const current = s.progress?.start.theme ?? s.repeat?.theme ?? THEMES[s.themeIndex]?.key;
+    const idx = THEMES.findIndex((t) => t.key === current);
+    const wanted = new Set([MIX, 'defensiveMove', ...Object.keys(s.done)]);
+    if (idx >= 0) THEMES.slice(idx, idx + 2).forEach((t) => wanted.add(t.key));
+    if (s.woodpecker) THEMES.filter((t) => t.block === s.woodpecker!.block).forEach((t) => wanted.add(t.key));
+    for (const k of wanted) if (this.manifest.themes[k]) this.ensurePack(k).catch(() => {});
   }
 
   async ensurePack(theme: string): Promise<Puzzle[]> {
@@ -57,7 +75,9 @@ class Store {
 
   async emit(body: EventBody, copy?: Puzzle[]): Promise<AppEvent> {
     if (copy) await this.copy(copy);
-    const e = await db.append(body);
+    // ts estritamente crescente: o fold ordena por (ts, id) e deve reproduzir a ordem de emissão
+    this.lastTs = Math.max(Date.now(), this.lastTs + 1);
+    const e = await db.append(body, this.lastTs);
     this.events.push(e);
     this.state = apply(this.state, e);
     this.notify();
@@ -69,15 +89,17 @@ class Store {
     if (!this.manifest) return;
     for (let i = 0; i < 20; i++) {
       const a = nextAuto(this.state, this.manifest, this.packs, Math.random, tzOffsetNow());
-      if (!a) return;
+      if (!a) break;
       if (a.kind === 'needPack') await this.ensurePack(a.theme);
       else await this.emit(a.body, a.copy);
     }
+    this.prefetch();
   }
 
   async importBackup(b: db.Backup) {
     const added = await db.importBackup(b);
     this.events = await db.allEvents();
+    this.lastTs = this.events.reduce((m, e) => Math.max(m, e.ts), this.lastTs);
     (await db.allPuzzles()).forEach((p) => this.lookup.set(p.id, p));
     this.state = fold(this.events);
     await this.runAuto();

@@ -1,5 +1,5 @@
 // Eventos automáticos derivados do estado: decisões de fase, início de tema e Woodpecker.
-import { decide } from './advance';
+import { decide, proposedCut } from './advance';
 import { THEMES } from './curriculum';
 import type { State } from './fold';
 import { woodpeckerDue } from './fold';
@@ -47,6 +47,9 @@ export function nextAuto(s: State, manifest: Manifest, packs: Packs, rng: () => 
       copy: built,
     };
   }
+
+  // proposta de corte pendente: o próximo tema espera a resposta do usuário
+  if (!s.repeat && proposedCut(s)) return null;
 
   const cycle: 1 | 2 = s.repeat ? 2 : 1;
   const theme = s.repeat?.theme ?? THEMES[s.themeIndex]?.key;

@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { decide } from '../src/core/advance';
+import { decide, proposedCut } from '../src/core/advance';
 import { THEMES } from '../src/core/curriculum';
-import { apply, fold, initialState, INTERVALS, type State } from '../src/core/fold';
+import { fold, INTERVALS } from '../src/core/fold';
 import { nextAuto } from '../src/core/orchestrate';
 import { gradeLine, playOpponent, playUser, startGame } from '../src/core/play';
 import { bandGoal, basicBand, dayOf, eloUpdate, metric } from '../src/core/rules';
-import { next, type Packs, type SessionCtx } from '../src/core/selector';
-import type { AppEvent, AttemptPayload, EventBody, Manifest, Puzzle } from '../src/core/types';
+import type { Packs } from '../src/core/selector';
+import type { AppEvent } from '../src/core/types';
+import { defaultManifest, ev, fakePack, Sim, T0 } from './sim';
 import { parseUci } from 'chessops/util';
 
-const DAY = 86_400_000;
-const T0 = Date.UTC(2026, 11, 1, 12); // meio-dia UTC
 
 describe('regras', () => {
   it('dia de calendário vira às 04:00 locais', () => {
@@ -76,79 +75,6 @@ describe('jogada', () => {
   });
 });
 
-// ---------- simulação de um tema inteiro ----------
-
-let seq = 0;
-const ev = (ts: number, body: EventBody): AppEvent => ({ id: `e${String(seq++).padStart(6, '0')}`, deviceId: 'd', ts, ...body }) as AppEvent;
-
-function fakePack(theme: string, n: number, from = 400, to = 2800, prof: Puzzle['prof'] = 'BG'): Puzzle[] {
-  return Array.from({ length: n }, (_, i) => ({
-    id: `${theme}-${i}`,
-    fen: '8/8/8/8/8/8/8/8 w - - 0 1',
-    moves: 'a1a2 a2a3',
-    rating: Math.round(from + ((to - from) * i) / n),
-    plays: 1000,
-    len: 1,
-    prof,
-    tags: [theme],
-    v: ['N', 'k', ''] as Puzzle['v'],
-  }));
-}
-
-const manifest: Manifest = {
-  version: 't',
-  dbDate: 't',
-  themes: Object.fromEntries([...THEMES.map((t) => t.key), 'mix'].map((k) => [k, { file: '', bytes: 0, minB: 400, counts: { B: [], G: [] } }])),
-};
-const packs: Packs = Object.fromEntries([...THEMES.map((t) => t.key), 'mix'].map((k) => [k, fakePack(k, 6000)]));
-const lookup = new Map(Object.values(packs).flat().map((p) => [p.id, p]));
-
-class Sim {
-  events: AppEvent[] = [];
-  s: State = initialState();
-  now = T0;
-  push(body: EventBody) {
-    const e = ev(this.now, body);
-    this.events.push(e);
-    this.s = apply(this.s, e);
-  }
-  auto() {
-    for (let i = 0; i < 20; i++) {
-      const a = nextAuto(this.s, manifest, packs, () => 0.5, 0);
-      if (!a) return;
-      if (a.kind === 'needPack') throw new Error('pack');
-      this.push(a.body);
-    }
-  }
-  ctx(extra: Partial<SessionCtx> = {}): SessionCtx {
-    return {
-      id: `s${this.now}`, startTs: this.now, now: this.now, tzOffset: 0, ceilingMs: 10 * 3_600_000,
-      reviewMs: 0, warmupMs: 0, reviewOnly: false, warmup: false, continueExtra: false, lookup, rng: () => 0.5, ...extra,
-    };
-  }
-  /** Joga um dia: resolve tudo o que o seletor oferecer. */
-  day(solve: (pick: { level: string; slot: string }, i: number) => { success: boolean; timeMs: number }, extra = false) {
-    const ctx = this.ctx({ continueExtra: extra });
-    for (let i = 0; i < 400; i++) {
-      this.auto();
-      const n = next(this.s, packs, { ...ctx, now: this.now });
-      if (n.kind !== 'puzzle') break;
-      const r = solve(n, i);
-      const payload: AttemptPayload = {
-        puzzleId: n.puzzle.id, theme: n.theme, phase: n.phase, level: n.level, slot: n.slot, sessionId: ctx.id,
-        reuse: n.reuse, calcMode: n.calcRequired, timeMs: r.timeMs, calcMs: 0, success: r.success,
-        wrongMoveIdx: r.success ? null : 0, puzzleRating: n.puzzle.rating, len: n.puzzle.len, v: n.puzzle.v,
-        userRatingBefore: n.userRating, tzOffset: 0, setId: n.setId, cycle: n.cycle,
-      };
-      this.now += 1000;
-      this.push({ type: 'attempt', payload });
-      if (n.slot === 'review') ctx.reviewMs += r.timeMs;
-    }
-    this.auto();
-    this.now = T0 + Math.ceil((this.now - T0 + 1) / DAY) * DAY;
-  }
-}
-
 describe('ciclo de tema', () => {
   it('Bloco 0: perfeito avança em 2 dias (avanço antecipado com "continuar")', () => {
     const sim = new Sim();
@@ -201,5 +127,82 @@ describe('ciclo de tema', () => {
     expect(b.R).toBe(a.R);
     expect(b.progress?.phase).toBe(a.progress?.phase);
     expect(decide(b)).toEqual(decide(a));
+  });
+});
+
+describe('regressões da revisão', () => {
+  it('tema com pacote pequeno não trava: usa reuso e segue o currículo', () => {
+    const small: Packs = Object.fromEntries([...THEMES.map((t) => t.key), 'mix'].map((k) => [k, fakePack(k, 120, 800, 1300)]));
+    const lk = new Map(Object.values(small).flat().map((p) => [p.id, p]));
+    const sim = new Sim(small, defaultManifest, lk);
+    sim.push({ type: 'settingSet', payload: { key: 'rating', value: 1500 } });
+    sim.auto();
+    const ends: string[] = [];
+    for (let d = 0; d < 30; d++) {
+      sim.day((_, i) => ({ success: i % 4 !== 0, timeMs: 4000 }));
+      ends.push(sim.last);
+    }
+    expect(ends).not.toContain('empty');
+    expect(sim.s.themeIndex).toBeGreaterThanOrEqual(2);
+  });
+
+  it('"erros do tema" não repete a mesma ficha na sessão', () => {
+    const sim = new Sim();
+    sim.push({ type: 'settingSet', payload: { key: 'rating', value: 1500 } });
+    sim.auto();
+    // erra bastante na Imersão para haver fichas do tema
+    sim.day((_, i) => ({ success: i % 3 !== 0, timeMs: 3000 }));
+    sim.day((_, i) => ({ success: i % 3 !== 0, timeMs: 3000 }));
+    let picks: string[] = [];
+    for (let d = 0; d < 6 && !picks.some((x) => x.startsWith('themeError')); d++) {
+      picks = sim.day(() => ({ success: true, timeMs: 3000 }));
+    }
+    const errs = picks.filter((x) => x.startsWith('themeError'));
+    expect(errs.length).toBeGreaterThan(0);
+    expect(new Set(errs).size).toBe(errs.length);
+  });
+
+  it('Woodpecker tem exatamente 80 puzzles e no máximo 8 ciclos', () => {
+    const sim = new Sim();
+    sim.push({ type: 'settingSet', payload: { key: 'rating', value: 1500 } });
+    sim.auto();
+    // acerta tudo nos temas; no Woodpecker acerta só 50% (nunca atinge o critério)
+    const solve = (pick: { level: string }, i: number) => ({ success: pick.level !== 'W' || i % 2 === 0, timeMs: 3000 });
+    for (let d = 0; d < 40 && !sim.s.woodpecker; d++) sim.day(solve, true);
+    expect(sim.s.woodpecker?.puzzles).toHaveLength(80);
+    expect(new Set(sim.s.woodpecker!.puzzles.map((p) => p.id)).size).toBe(80);
+    for (let d = 0; d < 12 && sim.s.woodpecker; d++) sim.day(solve);
+    expect(sim.s.woodpecker).toBeNull();
+    expect(sim.s.blocksDone.has(1)).toBe(true);
+    const cycles = sim.events.filter((e) => e.type === 'woodpeckerCycleDone');
+    expect(cycles).toHaveLength(8);
+  });
+
+  it('proposta de corte segura o início do tema 3 até a resposta', () => {
+    const sim = new Sim();
+    sim.push({ type: 'settingSet', payload: { key: 'rating', value: 1500 } });
+    const orig = sim.auto.bind(sim);
+    // sem responder a proposta: o fork não pode começar
+    sim.auto = () => {
+      for (let i = 0; i < 20; i++) {
+        const a = nextAuto(sim.s, sim.manifest, sim.packs, sim.rng, 0);
+        if (!a || a.kind === 'needPack') return;
+        sim.push(a.body);
+      }
+    };
+    for (let d = 0; d < 30 && !sim.s.done.mateIn1; d++) sim.day(() => ({ success: true, timeMs: 25_000 }), true);
+    expect(sim.s.done.mateIn1).toBeTruthy();
+    expect(proposedCut(sim.s)?.stage).toBe(1);
+    expect(sim.s.progress).toBeNull();
+    sim.auto = orig;
+    sim.auto();
+    expect(sim.s.progress?.start.theme).toBe('fork');
+    expect(sim.s.progress?.start.cutMs).toBe(25_000);
+  });
+
+  it('fold ignora evento malformado em vez de quebrar', () => {
+    const bad = { id: 'x', deviceId: 'd', ts: 1, type: 'phaseDecision', payload: null } as unknown as AppEvent;
+    const good = ev(2, { type: 'settingSet', payload: { key: 'rating', value: 1300 } });
+    expect(fold([bad, good]).R).toBe(1300);
   });
 });

@@ -99,15 +99,19 @@ interface Want {
   exclude?: Set<string>;
 }
 
-/** (a) inéditos na faixa; (b) alargamento; (c) reuso dos acertados há mais tempo (§3.6). */
+/** Visto nesta sessão: não repetir na mesma sessão. */
+const seenThisSession = (s: State, id: string, ctx: SessionCtx) => (s.seen.get(id)?.lastTs ?? -1) >= ctx.startTs;
+
+/**
+ * (a) inéditos na faixa; (b) alargamento; (c) reuso dos acertados há mais tempo e não vistos
+ * há 30 dias (§3.6). Se `allowReuse`, há ainda (d) último recurso, para o treino nunca travar
+ * quando o pacote se esgota: o puzzle mais próximo da faixa, de qualquer perfil, preferindo
+ * inéditos e depois os vistos há mais tempo, sem repetir na sessão.
+ */
 export function choose(s: State, w: Want, ctx: SessionCtx): { puzzle: Puzzle; reuse: boolean } | null {
-  const ok = (p: Puzzle) =>
-    p.prof.includes(w.prof) &&
-    !s.excluded.has(p.id) &&
-    !s.blocked.has(p.id) &&
-    !w.exclude?.has(p.id) &&
-    (w.subtype === undefined || p.v[2] === w.subtype);
-  const usable = w.pack.filter(ok);
+  const base = (p: Puzzle) =>
+    !s.excluded.has(p.id) && !s.blocked.has(p.id) && !w.exclude?.has(p.id) && (w.subtype === undefined || p.v[2] === w.subtype);
+  const usable = w.pack.filter((p) => base(p) && p.prof.includes(w.prof));
   for (const band of widenings(w.level, w.band)) {
     const pool = usable.filter((p) => inBand(p, band) && !s.seen.has(p.id));
     if (pool.length) return { puzzle: pickVariant(s, w.theme, pool, ctx.rng), reuse: false };
@@ -121,11 +125,26 @@ export function choose(s: State, w: Want, ctx: SessionCtx): { puzzle: Puzzle; re
       return inBand(p, wide) && seen && seen.lastCorrectTs > 0 && seen.lastTs < limit;
     })
     .sort((a, b) => s.seen.get(a.id)!.lastCorrectTs - s.seen.get(b.id)!.lastCorrectTs);
-  return reuse.length ? { puzzle: reuse[0], reuse: true } : null;
-}
+  if (reuse.length) return { puzzle: reuse[0], reuse: true };
 
-function sessionAttempts(s: State, ctx: SessionCtx) {
-  return Object.values(s.history).flat().filter((a) => a.sessionId === ctx.id);
+  const center = (w.band.lo + w.band.hi) / 2;
+  const rank = (p: Puzzle) => {
+    const seen = s.seen.get(p.id);
+    // inéditos do perfil pedido < inéditos de outro perfil < vistos (mais antigos primeiro)
+    const tier = seen ? 2 : p.prof.includes(w.prof) ? 0 : 1;
+    return [tier, tier === 2 ? seen!.lastTs : Math.abs(p.rating - center)];
+  };
+  let best: Puzzle | null = null;
+  let bestRank: number[] = [];
+  for (const p of w.pack) {
+    if (!base(p) || seenThisSession(s, p.id, ctx)) continue;
+    const r = rank(p);
+    if (!best || r[0] < bestRank[0] || (r[0] === bestRank[0] && r[1] < bestRank[1])) {
+      best = p;
+      bestRank = r;
+    }
+  }
+  return best ? { puzzle: best, reuse: s.seen.has(best.id) } : null;
 }
 
 function reviewPick(s: State, ctx: SessionCtx, card: Card): Pick | null {
@@ -199,6 +218,8 @@ function woodpecker(s: State, ctx: SessionCtx): Next {
   };
 }
 
+export const WOODPECKER_SIZE = 80;
+
 /** Escolhe 80 inéditos dos temas do bloco, priorizando pendentes (§3.8). */
 export function buildWoodpecker(s: State, block: number, packs: Packs, rng: () => number): Puzzle[] | { needPack: string } {
   const themes = THEMES.filter((t) => t.block === block);
@@ -206,31 +227,36 @@ export function buildWoodpecker(s: State, block: number, packs: Packs, rng: () =
   const band = levelBand('W', s.R, s.R, { lo: 0, hi: 0 });
   const weight = (k: string) => (s.done[k]?.pending ? 2 : 1);
   const total = themes.reduce((n, t) => n + weight(t.key), 0);
-  const out: Puzzle[] = [];
+  // cotas por maior resto: somam exatamente 80
+  const raw = themes.map((t) => (WOODPECKER_SIZE * weight(t.key)) / total);
+  const quota = raw.map(Math.floor);
+  const order = raw.map((r, i) => [r - Math.floor(r), i]).sort((a, b) => b[0] - a[0]);
+  const extra = WOODPECKER_SIZE - quota.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < extra; k++) quota[order[k][1]]++;
+
   const used = new Set<string>();
-  for (const t of themes) {
-    const n = Math.round((80 * weight(t.key)) / total);
-    for (const width of [0, 100, 200, 300]) {
+  const out: Puzzle[] = [];
+  const take = (t: (typeof themes)[number], n: number) => {
+    let got = 0;
+    for (const width of [0, 100, 200, 300, 600]) {
+      if (got >= n) break;
       const pool = packs[t.key].filter(
         (p) =>
-          p.prof.includes('G') &&
-          !s.seen.has(p.id) &&
-          !s.blocked.has(p.id) &&
-          !s.excluded.has(p.id) &&
-          !used.has(p.id) &&
-          p.rating >= band.lo - width &&
-          p.rating <= band.hi + width,
+          p.prof.includes('G') && !s.seen.has(p.id) && !s.blocked.has(p.id) && !s.excluded.has(p.id) &&
+          !used.has(p.id) && p.rating >= band.lo - width && p.rating <= band.hi + width,
       );
-      shuffle(pool, rng);
-      const have = () => out.filter((x) => x.theme === t.key).length;
-      for (const p of pool.slice(0, n - have())) {
+      for (const p of shuffle(pool, rng).slice(0, n - got)) {
         out.push({ ...p, theme: t.key });
         used.add(p.id);
+        got++;
       }
-      if (have() >= n) break;
     }
-  }
-  return shuffle(out, rng).slice(0, 80);
+    return got;
+  };
+  // temas com poucos inéditos: o que faltar é completado pelos outros temas do bloco
+  let missing = themes.reduce((m, t, i) => m + quota[i] - take(t, quota[i]), 0);
+  for (const t of themes) if (missing > 0) missing -= take(t, missing);
+  return shuffle(out, rng);
 }
 
 function shuffle<T>(a: T[], rng: () => number): T[] {
@@ -326,7 +352,7 @@ function phaseContent(s: State, packs: Packs, ctx: SessionCtx): Next {
     if (p.count.themeError < QUOTA.themeError) {
       const card = [...s.cards.values()]
         .filter((c) => c.theme === theme && ctx.lookup.has(c.puzzleId) && !s.excluded.has(c.puzzleId))
-        .filter((c) => !sessionAttempts(s, ctx).some((a) => a.puzzleId === c.puzzleId))
+        .filter((c) => !seenThisSession(s, c.puzzleId, ctx))
         .sort((a, b) => a.since - b.since)[0];
       const pick = card && reviewPick(s, ctx, card);
       if (pick) return { ...pick, slot: 'themeError' };
@@ -358,11 +384,10 @@ function phaseContent(s: State, packs: Packs, ctx: SessionCtx): Next {
   }
 
   if (p.phase === 'immersion') {
-    const allowReuse = !!th.rare || p.start.cycle === 2;
     const subtype = theme === DOUBLE ? (p.served.theme % 2 ? 'disc' : 'dbl') : undefined;
     const got =
-      choose(s, { theme, pack, prof: 'B', band: p.start.band, level: 'B', subtype, allowReuse }, ctx) ??
-      choose(s, { theme, pack, prof: 'B', band: p.start.band, level: 'B', allowReuse }, ctx);
+      choose(s, { theme, pack, prof: 'B', band: p.start.band, level: 'B', subtype, allowReuse: false }, ctx) ??
+      choose(s, { theme, pack, prof: 'B', band: p.start.band, level: 'B', allowReuse: true }, ctx);
     if (!got) return { kind: 'done', reason: 'empty' };
     return { ...base, ...got, level: 'B', slot: 'quota', calcRequired: calcInImmersion };
   }

@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build:
     # GitHub Pages grátis exige repositório público (§4.2)
-    if: ${{ !github.event.repository.private }}
+    if: ${{ github.event.repository.private != true }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -46,8 +46,9 @@ jobs:
       - name: Testar e compilar
         working-directory: app
         env:
-          BASE_PATH: /${{ github.event.repository.name }}/
+          REPO: ${{ github.repository }}
         run: |
+          export BASE_PATH="/${REPO#*/}/"
           npm ci
           npm test
           npm run build

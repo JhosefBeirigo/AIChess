@@ -82,6 +82,7 @@ export interface PhaseDecision {
   pending?: boolean;
   early?: boolean;
   passed?: boolean; // a métrica já foi atingida neste ciclo
+  deferred?: boolean; // reteste adiado por falta de inéditos
 }
 
 export type EventBody =
@@ -100,4 +101,4 @@ export type EventBody =
 
 export type AppEvent = { id: string; deviceId: string; ts: number } & EventBody;
 
-export type SettingKey = 'rating' | 'ceilingMin' | 'cutMs' | 'calcInImmersion' | 'lastBackup' | 'showReminder';
+export type SettingKey = 'rating' | 'ceilingMin' | 'cutMs' | 'cutReview' | 'calcInImmersion' | 'lastBackup' | 'showReminder';

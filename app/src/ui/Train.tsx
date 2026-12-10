@@ -14,6 +14,8 @@ import { tzOffsetNow } from '../core/rules';
 import type { ErrorCategory } from '../core/types';
 import { store, useStore } from '../store';
 import { Board } from './Board';
+import { CutCard } from './screens';
+import { proposedCut } from '../core/advance';
 
 /** Cronômetro que pausa com a aba oculta e durante as respostas do adversário. */
 class Clock {
@@ -95,24 +97,42 @@ const DONE_TEXT: Record<string, string> = {
 };
 
 export function Train({ onExit }: { onExit: () => void }) {
-  useStore();
-  const ctx = useRef<SessionCtx>(newCtx());
+  const st = useStore();
+  const [ctxValue] = useState<SessionCtx>(newCtx);
+  const ctx = { current: ctxValue };
   const [cur, setCur] = useState<Next | null>(null);
   const [count, setCount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
 
   const advance = async () => {
     setCur(null);
-    const s = store.state;
-    if (!s.ratingKnown && s.placement.length >= 20) {
-      await store.emit({ type: 'placementDone', payload: { R: placementResult(s) } });
+    setError(null);
+    try {
+      const s = store.state;
+      if (!s.ratingKnown && s.placement.length >= 20) {
+        await store.emit({ type: 'placementDone', payload: { R: placementResult(s) } });
+      }
+      setCur(await resolveNext(ctx.current));
+    } catch (e) {
+      setError(navigator.onLine ? (e as Error).message : 'Sem conexão e o pacote de puzzles necessário ainda não está no aparelho.');
     }
-    setCur(await resolveNext(ctx.current));
   };
 
   useEffect(() => {
     advance();
   }, []);
 
+  if (error)
+    return (
+      <div class="card">
+        <h2>Não foi possível continuar</h2>
+        <p>{error}</p>
+        <div class="row">
+          <button class="primary" onClick={advance}>Tentar de novo</button>
+          <button onClick={onExit}>Voltar</button>
+        </div>
+      </div>
+    );
   if (!cur) return <div class="center muted">Carregando…</div>;
   if (cur.kind === 'offerExtra')
     return (
@@ -123,6 +143,13 @@ export function Train({ onExit }: { onExit: () => void }) {
           <button class="primary" onClick={() => { ctx.current.continueExtra = true; advance(); }}>Continuar</button>
           <button onClick={onExit}>Encerrar</button>
         </div>
+      </div>
+    );
+  if (cur.kind !== 'puzzle' && proposedCut(st.state))
+    return (
+      <div class="stack">
+        <CutCard onAnswered={advance} />
+        <button onClick={onExit}>Voltar</button>
       </div>
     );
   if (cur.kind !== 'puzzle')
@@ -150,8 +177,10 @@ type Stage = 'calc' | 'play' | 'diagnose' | 'review';
 
 function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx; onDone: () => void; onExit: () => void }) {
   const s = useStore().state;
-  const game = useRef<PuzzleGame>(startGame(pick.puzzle.fen, pick.puzzle.moves));
-  const clock = useRef(new Clock());
+  const [gameValue] = useState<PuzzleGame>(() => startGame(pick.puzzle.fen, pick.puzzle.moves));
+  const [clockValue] = useState(() => new Clock());
+  const game = useRef(gameValue);
+  const clock = useRef(clockValue);
   const calcMs = useRef(0);
   const api = useRef<Api | null>(null);
   const attemptId = useRef<string | null>(null);
