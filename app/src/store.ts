@@ -35,7 +35,6 @@ class Store {
 
   async init() {
     try {
-      navigator.storage?.persist?.().catch(() => {});
       const [events, puzzles] = await Promise.all([db.allEvents(), db.allPuzzles()]);
       this.events = events;
       this.lastTs = events.reduce((m, e) => Math.max(m, e.ts), 0);

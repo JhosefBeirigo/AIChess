@@ -7,31 +7,13 @@ import { Train } from './ui/Train';
 import { MethodGuide } from './ui/learn';
 import './styles.css';
 import { applyBoardTheme } from './ui/boardTheme';
+import { requestPersistence } from './data/persist';
 
 applyBoardTheme();
 
 registerSW({ immediate: true });
 
 type Tab = 'today' | 'progress' | 'woodpecker' | 'settings';
-
-const isIOS = () =>
-  /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const standalone = () =>
-  matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-
-function InstallIOS() {
-  return (
-    <div class="card">
-      <h2>Instale o AIChess</h2>
-      <p>No iPhone, o Safari apaga os dados de sites depois de 7 dias sem uso. Para não perder seu progresso, o treino só roda com o app instalado:</p>
-      <ol>
-        <li>Toque em <strong>Compartilhar</strong> (quadrado com seta).</li>
-        <li>Escolha <strong>Adicionar à Tela de Início</strong>.</li>
-        <li>Abra o AIChess pelo ícone.</li>
-      </ol>
-    </div>
-  );
-}
 
 function App() {
   const st = useStore();
@@ -44,7 +26,22 @@ function App() {
     store.init();
   }, []);
 
-  if (isIOS() && !standalone()) return <main><InstallIOS /></main>;
+  // Botão "voltar" do Android: fecha o treino, o card de tema ou o guia, em vez de sair do app.
+  const overlay = training || !!theme || (guide && !!localStorage.getItem('aichess.onboarded'));
+  useEffect(() => {
+    if (overlay && !history.state?.aichess) history.pushState({ aichess: 1 }, '');
+    if (!overlay && history.state?.aichess) history.back();
+  }, [overlay]);
+  useEffect(() => {
+    const onPop = () => {
+      if (history.state?.aichess) return;
+      setTraining(false);
+      setTheme(null);
+      setGuide((g) => (g && localStorage.getItem('aichess.onboarded') ? false : g));
+    };
+    addEventListener('popstate', onPop);
+    return () => removeEventListener('popstate', onPop);
+  }, []);
   if (!st.ready) return <main class="center muted">Carregando…</main>;
   if (st.error) return <main><div class="card bad">Erro: {st.error}</div></main>;
   if (guide)
@@ -52,7 +49,11 @@ function App() {
       <main>
         <MethodGuide
           doneLabel={st.state.ratingKnown ? 'Fechar' : 'Começar'}
-          onDone={() => { localStorage.setItem('aichess.onboarded', '1'); setGuide(false); }}
+          onDone={() => {
+            if (!localStorage.getItem('aichess.onboarded')) requestPersistence();
+            localStorage.setItem('aichess.onboarded', '1');
+            setGuide(false);
+          }}
         />
       </main>
     );

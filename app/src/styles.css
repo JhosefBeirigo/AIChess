@@ -92,3 +92,17 @@ label.row { flex-wrap: nowrap; }
 .dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--line); }
 .dots i.on { background: var(--accent); }
 code { background: #0d1117; padding: 1px 5px; border-radius: 4px; }
+
+kbd { font: 0.75rem ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--muted); }
+.desktop-only { display: none; }
+.train-body { display: grid; gap: 8px; }
+.board-col { display: grid; gap: 8px; }
+.side-col { display: grid; gap: 8px; align-content: start; }
+
+/* PC (Linux): tabuleiro grande à esquerda, painel à direita */
+@media (min-width: 1000px) and (pointer: fine) {
+  .desktop-only { display: inline; }
+  main:has(.train) { max-width: 1180px; }
+  .train-body { grid-template-columns: minmax(0, min(78vh, 720px)) minmax(320px, 1fr); align-items: start; gap: 20px; }
+  .solution-board { max-width: 420px; margin: 8px auto; }
+}

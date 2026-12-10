@@ -59,7 +59,7 @@ class GistMissing extends Error {}
 
 function requireCompression() {
   if (typeof CompressionStream === 'undefined' || typeof DecompressionStream === 'undefined')
-    throw new Error('Este navegador não suporta a sincronização (no iPhone, requer iOS 16.4 ou mais recente).');
+    throw new Error('Este navegador não suporta a sincronização. Atualize o Firefox.');
 }
 
 async function gzipBase64(text: string): Promise<string> {

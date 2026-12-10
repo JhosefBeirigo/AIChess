@@ -12,6 +12,15 @@ A especificação completa está em [projeto-assistente-puzzles.md](projeto-assi
 - Sincronização entre aparelhos por um Gist secreto do GitHub (token com escopo `gist`, guardado só no aparelho). O merge é a união dos eventos.
 - Rating de puzzles importado pelo usuário do Lichess (API pública, sem login) e cores de tabuleiro.
 
+## Aparelhos
+
+Feito e testado para **Firefox** no Android (Samsung S24 Ultra) e no Linux.
+
+- Android: botão voltar fecha o treino, o tema ou o guia em vez de sair do app; tela não apaga durante o treino; vibra ao errar. Instalação: menu ⋮ → *Instalar*.
+- PC: tabuleiro e painel lado a lado em telas largas; atalhos `Enter` (próximo / calculei), `1`–`4` (diagnóstico do erro), `Backspace` (desfaz no rascunho).
+- Armazenamento persistente: pedido uma vez ao fim do guia (e em Config), para o Firefox não apagar o progresso.
+- Offline e instalação exigem HTTPS (GitHub Pages). Pelo IP da rede local (`http://192.168.…`) o app funciona, mas sem modo offline.
+
 ## Estrutura
 
 ```

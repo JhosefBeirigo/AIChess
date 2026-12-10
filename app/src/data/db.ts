@@ -1,5 +1,6 @@
 // IndexedDB: log de eventos imutável, cópia dos puzzles usados e cache derivado (§4.4).
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { uuid } from '../core/uuid';
 import type { AppEvent, EventBody, Puzzle } from '../core/types';
 
 interface Schema extends DBSchema {
@@ -22,7 +23,7 @@ export async function deviceId(): Promise<string> {
   const d = await db();
   let id = (await d.get('meta', 'deviceId')) as string | undefined;
   if (!id) {
-    id = crypto.randomUUID();
+    id = uuid();
     await d.put('meta', id, 'deviceId');
   }
   return id;
@@ -32,7 +33,7 @@ export const allEvents = async () => (await db()).getAll('events');
 export const allPuzzles = async () => (await db()).getAll('puzzles');
 
 export async function append(body: EventBody, ts = Date.now()): Promise<AppEvent> {
-  const event = { id: crypto.randomUUID(), deviceId: await deviceId(), ts, ...body } as AppEvent;
+  const event = { id: uuid(), deviceId: await deviceId(), ts, ...body } as AppEvent;
   await (await db()).add('events', event);
   return event;
 }

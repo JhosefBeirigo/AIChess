@@ -1,5 +1,6 @@
 // Eventos automáticos derivados do estado: decisões de fase, início de tema e Woodpecker.
 import { decide, proposedCut } from './advance';
+import { uuid } from './uuid';
 import { THEMES } from './curriculum';
 import type { State } from './fold';
 import { woodpeckerDue } from './fold';
@@ -43,7 +44,7 @@ export function nextAuto(s: State, manifest: Manifest, packs: Packs, rng: () => 
     if ('needPack' in built) return { kind: 'needPack', theme: built.needPack };
     return {
       kind: 'event',
-      body: { type: 'woodpeckerCreated', payload: { setId: crypto.randomUUID(), block, puzzles: built } },
+      body: { type: 'woodpeckerCreated', payload: { setId: uuid(), block, puzzles: built } },
       copy: built,
     };
   }

@@ -1,5 +1,6 @@
 // Tela de treino e pós-erro (§3.3, §3.4).
 import type { Api } from 'chessground/api';
+import { uuid } from '../core/uuid';
 import type { Config } from 'chessground/config';
 import type { Key } from 'chessground/types';
 import { chessgroundDests, chessgroundMove } from 'chessops/compat';
@@ -74,7 +75,7 @@ function newCtx(): SessionCtx {
   const tz = tzOffsetNow(now);
   const ceilingMs = ((s.settings.ceilingMin as number | undefined) ?? 60) * 60_000;
   const ctx: SessionCtx = {
-    id: crypto.randomUUID(), startTs: now, now, tzOffset: tz, ceilingMs, reviewMs: 0, warmupMs: 0,
+    id: uuid(), startTs: now, now, tzOffset: tz, ceilingMs, reviewMs: 0, warmupMs: 0,
     reviewOnly: false, warmup: false, continueExtra: false, lookup: store.lookup, rng: Math.random,
   };
   ctx.reviewOnly = backlogTooBig(s, today(ctx), ceilingMs);
@@ -101,16 +102,24 @@ const DONE_TEXT: Record<string, string> = {
   empty: 'Não há mais puzzles disponíveis para esta etapa agora.',
 };
 
-export function Train({ onExit: exit }: { onExit: () => void }) {
-  // ao sair de uma sessão, sincroniza em segundo plano (se configurado)
-  const onExit = () => {
-    store.training = false;
-    exit();
-    store.sync().catch(() => {});
-  };
+export function Train({ onExit }: { onExit: () => void }) {
   useEffect(() => {
     store.training = true;
-    return () => void (store.training = false);
+    // celular: a tela não apaga no meio de um puzzle (Screen Wake Lock, Firefox 126+)
+    let lock: WakeLockSentinel | null = null;
+    const acquire = () => {
+      if (document.visibilityState === 'visible')
+        navigator.wakeLock?.request('screen').then((l) => (lock = l)).catch(() => {});
+    };
+    acquire();
+    document.addEventListener('visibilitychange', acquire);
+    return () => {
+      document.removeEventListener('visibilitychange', acquire);
+      lock?.release().catch(() => {});
+      // ao sair da sessão (botão ✕, "Voltar" ou o "voltar" do Android), sincroniza em segundo plano
+      store.training = false;
+      store.sync().catch(() => {});
+    };
   }, []);
   const st = useStore();
   const [ctxValue] = useState<SessionCtx>(newCtx);
@@ -228,8 +237,24 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
     return () => { clearInterval(t); clock.current.dispose(); };
   }, []);
 
+  // PC: atalhos de teclado (Enter = ação principal, 1–4 = diagnóstico, Backspace = desfazer no rascunho)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
+      const click = (sel: string) => (document.querySelector(sel) as HTMLButtonElement | null)?.click();
+      if (e.key === 'Enter') click('.train [data-primary]:not([disabled])');
+      else if (stage === 'diagnose' && /^[1-4]$/.test(e.key)) click(`.train [data-diag="${e.key}"]`);
+      else if (stage === 'calc' && e.key === 'Backspace') setCalcLine((l) => l.slice(0, -1));
+      else return;
+      e.preventDefault();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [stage]);
+
   const finish = async (success: boolean) => {
     clock.current.pause();
+    if (!success) navigator.vibrate?.(120);
     setResult(success);
     const e = await store.emit(
       {
@@ -365,6 +390,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
 
       <div class="turn muted small">{orientation === 'white' ? 'Brancas' : 'Pretas'} jogam</div>
 
+      <div class="train-body">
+      <div class="board-col">
       <div class={`board-area ${stage === 'calc' ? 'sandbox' : ''}`} hidden={stage === 'review' && result === false}>
         <Board config={config} onApi={(a) => (api.current = a)} />
         {promo && (
@@ -381,6 +408,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       {showReminder && stage !== 'review' && stage !== 'diagnose' && (
         <div class="reminder">Xeques · Capturas · Ameaças</div>
       )}
+      </div>
+      <div class="side-col">
 
       {stage === 'calc' && (
         <div class="card">
@@ -391,7 +420,7 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
           <div class="row">
             <button disabled={!calcLine.length} onClick={() => setCalcLine((l) => l.slice(0, -1))}>Desfazer</button>
             <button disabled={!calcLine.length} onClick={() => setCalcLine([])}>Recomeçar</button>
-            <button class="primary" onClick={submitCalc}>Calculei a linha</button>
+            <button class="primary" data-primary onClick={submitCalc}>Calculei a linha</button>
           </div>
           <p class="small muted">Só os seus lances decidem o acerto. Prever outra defesa não reprova: a linha para ali e você continua.</p>
         </div>
@@ -403,14 +432,15 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
         <div class="card">
           <h3 class="bad">Errou. O que aconteceu?</h3>
           <div class="grid2">
-            {CATEGORIES.map(([key, label, hint]) => (
+            {CATEGORIES.map(([key, label, hint], i) => (
               <button
+                data-diag={i + 1}
                 onClick={async () => {
                   await store.emit({ type: 'errorTagged', payload: { attemptId: attemptId.current!, category: key } });
                   setStage('review');
                 }}
               >
-                <strong>{label}</strong>
+                <strong>{label} <kbd class="desktop-only">{i + 1}</kbd></strong>
                 <span class="small muted">{hint}</span>
               </button>
             ))}
@@ -421,6 +451,8 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
       {stage === 'review' && (
         <Review pick={pick} success={!!result} grade={calcResult.current?.grade ?? null} preconditions={th?.preconditions} onNext={onDone} />
       )}
+      </div>
+      </div>
     </div>
   );
 }
@@ -445,7 +477,7 @@ function Review({ pick, success, grade, preconditions, onNext }: {
         <a href={`https://lichess.org/training/${pick.puzzle.id}`} target="_blank" rel="noopener">puzzle</a>
       </p>
       <div class="row">
-        <button class="primary" onClick={onNext}>Próximo</button>
+        <button class="primary" data-primary onClick={onNext}>Próximo <kbd class="desktop-only">Enter</kbd></button>
         {pick.theme !== 'mix' && (
           <button
             disabled={excluded}

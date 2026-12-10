@@ -1,5 +1,5 @@
 // Telas: Hoje, Progresso, Woodpecker, Configurações e card de tema (§3.9).
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { currentMetric, proposedCut, requiredDays } from '../core/advance';
 import { THEMES, themeByKey, themeName, type Theme } from '../core/curriculum';
 import { dayQuotaMet, QUOTA, inSimulation, pendingIntro, woodpeckerDue, type State } from '../core/fold';
@@ -9,6 +9,7 @@ import { dayOf, tzOffsetNow } from '../core/rules';
 import { exportBackup, type Backup } from '../data/db';
 import { fetchPuzzleRating, type LichessPuzzleRating } from '../data/lichess';
 import { getSyncConfig, setSyncConfig, TOKEN_URL } from '../data/sync';
+import { isPersisted, requestPersistence } from '../data/persist';
 import { applyBoardTheme, BOARD_THEMES, boardThemeKey } from './boardTheme';
 import { store, useStore } from '../store';
 import type { SettingKey } from '../core/types';
@@ -137,6 +138,32 @@ function LichessImport() {
           </span>
           <button class="primary" onClick={use}>Usar este rating</button>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Firefox: instalação pelo menu (não há prompt automático) e armazenamento persistente. */
+function DeviceCard() {
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+  useEffect(() => {
+    isPersisted().then(setPersisted);
+  }, []);
+  const android = /Android/i.test(navigator.userAgent);
+  return (
+    <div class="card">
+      <h3>Instalar e proteger os dados</h3>
+      {android ? (
+        <p class="small">No Firefox do celular: menu <strong>⋮</strong> → <strong>Adicionar à tela inicial</strong> (ou <strong>Instalar</strong>). O AIChess abre em tela cheia e funciona offline.</p>
+      ) : (
+        <p class="small">No PC, fixe a aba (botão direito na aba → <strong>Fixar aba</strong>) ou adicione aos favoritos. Depois do primeiro uso, o app funciona offline.</p>
+      )}
+      <p class="small">
+        Armazenamento persistente: {persisted === null ? '…' : persisted ? <span class="good">ativo</span> : <span class="bad">não ativo</span>}.{' '}
+        {!persisted && 'Sem ele, o navegador pode apagar o progresso se faltar espaço.'}
+      </p>
+      {persisted === false && (
+        <button onClick={async () => setPersisted(await requestPersistence())}>Proteger meus dados</button>
       )}
     </div>
   );
@@ -386,7 +413,7 @@ export function Settings({ onGuide }: { onGuide: () => void }) {
       setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
     };
     try {
-      // No iPhone (PWA instalado) o download de blob não é confiável: usa a folha de compartilhamento
+      // Se o navegador compartilhar arquivos (ex.: para o Drive), usa a folha de compartilhamento
       if (navigator.canShare?.({ files: [file] })) {
         try {
           await navigator.share({ files: [file], title: 'Backup do AIChess' });
@@ -436,6 +463,7 @@ export function Settings({ onGuide }: { onGuide: () => void }) {
         <p class="small muted">Corte de tempo: {((s.settings.cutMs as number | undefined) ?? 20_000) / 1000}s (1 lance) · ×1,5 para 2 lances</p>
       </div>
       <SyncCard />
+      <DeviceCard />
       <div class="card">
         <h3>Backup manual</h3>
         <p class="small muted">Exporte num aparelho e importe no outro. A importação une os dois históricos.</p>
