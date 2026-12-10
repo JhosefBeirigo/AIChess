@@ -8,7 +8,7 @@ import { fenOf, solutionSan, startGame } from '../core/play';
 import { pickExamples } from '../core/selector';
 import type { Puzzle } from '../core/types';
 import { store, useStore } from '../store';
-import { Board } from './Board';
+import { Board, TurnBadge } from './Board';
 
 /** Tabuleiro com a solução passo a passo. `hidden`: começa escondendo a solução (exercício). */
 export function SolutionStepper({ puzzle, hidden = false, keys = false, main = false }: { puzzle: Puzzle; hidden?: boolean; keys?: boolean; main?: boolean }) {
@@ -42,7 +42,7 @@ export function SolutionStepper({ puzzle, hidden = false, keys = false, main = f
       </div>
       {!show ? (
         <div class="row">
-          <span class="muted small">{orientation === 'white' ? 'Brancas' : 'Pretas'} jogam. Encontre o lance.</span>
+          <TurnBadge color={orientation}><strong>{orientation === 'white' ? 'Brancas' : 'Pretas'}</strong> jogam. Encontre o lance.</TurnBadge>
           <button onClick={() => setShow(true)}>Ver solução</button>
         </div>
       ) : (

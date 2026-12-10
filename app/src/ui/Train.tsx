@@ -17,7 +17,7 @@ import { applyCalculatedLine, asNormal, fenOf, lichessAnalysisUrl, playOpponent,
 import { cutFor, tzOffsetNow } from '../core/rules';
 import type { AttemptPayload, ErrorCategory } from '../core/types';
 import { store, useStore } from '../store';
-import { Board } from './Board';
+import { Board, TurnBadge } from './Board';
 import { CutCard } from './screens';
 import { IntroGate, SolutionStepper } from './learn';
 import { pendingIntro } from '../core/fold';
@@ -490,10 +490,13 @@ function PuzzleView({ pick, ctx, onDone, onExit }: { pick: Pick; ctx: SessionCtx
         <div class="clock">{secs}s</div>
       </header>
 
-      <div class="turn muted small">{orientation === 'white' ? 'Brancas' : 'Pretas'} jogam</div>
-
       <div class="train-body">
       <div class="board-col">
+      {stage === 'calc' && calcPos.turn !== orientation ? (
+        <TurnBadge color={calcPos.turn}>Vez das <strong>{calcPos.turn === 'white' ? 'Brancas' : 'Pretas'}</strong>: a resposta que você espera</TurnBadge>
+      ) : (
+        <TurnBadge color={orientation} />
+      )}
       {showSolution && <SolutionStepper puzzle={pick.puzzle} keys main />}
       <div class={`board-area ${stage === 'calc' ? 'sandbox' : ''}`} hidden={showSolution}>
         <Board config={config} onApi={(a) => (api.current = a)} />
