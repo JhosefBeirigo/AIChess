@@ -50,7 +50,7 @@ export function Board({ config, onApi }: { config: Config; onApi?: (api: Api) =>
 
 /** Celular: um dedo parado fora do tabuleiro + outro arrastando no tabuleiro desenha uma seta. */
 function twoFingerDrawing(wrap: HTMLElement, getApi: () => Api | null): () => void {
-  let cur: { id: number; orig: Key; dest?: Key } | null = null;
+  let cur: { id: number; orig: Key; dest?: Key; base: DrawShape[] } | null = null;
   // tabuleiro só de análise (solução, exemplos): um dedo rola a página; um toque curto apaga as setas
   let tap: { id: number; x: number; y: number } | null = null;
   const analysisOnly = (cg: Api) => !cg.state.draggable.enabled && !cg.state.selectable.enabled;
@@ -68,7 +68,8 @@ function twoFingerDrawing(wrap: HTMLElement, getApi: () => Api | null): () => vo
   };
   const preview = () => {
     const cg = getApi();
-    if (cg && cur) cg.setAutoShapes([{ orig: cur.orig, dest: cur.dest, brush: 'green' }]);
+    // mantém as marcas automáticas que já estavam (ex.: círculo da Dica) e acrescenta a prévia
+    if (cg && cur) cg.setAutoShapes([...cur.base, { orig: cur.orig, dest: cur.dest, brush: 'green' }]);
   };
   const find = (list: TouchList, id: number) => [...list].find((t) => t.identifier === id);
 
@@ -93,7 +94,7 @@ function twoFingerDrawing(wrap: HTMLElement, getApi: () => Api | null): () => vo
     e.preventDefault(); // sem zoom de pinça
     e.stopPropagation(); // o chessground não vê este toque (não move peça)
     cg.cancelMove();
-    cur = { id: t.identifier, orig: k };
+    cur = { id: t.identifier, orig: k, base: cg.state.drawable.autoShapes };
     preview();
   };
   const onMove = (e: TouchEvent) => {
@@ -124,7 +125,7 @@ function twoFingerDrawing(wrap: HTMLElement, getApi: () => Api | null): () => vo
       const same = (s: DrawShape) => s.orig === orig && s.dest === dest;
       cg.setShapes(shapes.some(same) ? shapes.filter((s) => !same(s)) : [...shapes, { orig, dest, brush: 'green' }]);
     }
-    cg?.setAutoShapes([]);
+    cg?.setAutoShapes(cur.base);
     cur = null;
   };
 

@@ -154,11 +154,16 @@ function LichessImport() {
 }
 
 /** Últimos 7 dias contra os 7 anteriores: dias de estudo, puzzles, acerto e rapidez. */
-function weekStats(from: number, to: number) {
+function weekStats(fromDay: number, toDay: number) {
   const s = store.state;
   const cutMs = s.progress?.start.cutMs ?? (s.settings.cutMs as number | undefined) ?? 20_000;
   const evs = store.events.filter(
-    (e) => e.type === 'attempt' && e.ts >= from && e.ts < to && (e.payload as AttemptPayload).slot !== 'placement',
+    (e) => {
+      if (e.type !== 'attempt') return false;
+      const a = e.payload as AttemptPayload;
+      const d = dayOf(e.ts, a.tzOffset);
+      return a.slot !== 'placement' && d >= fromDay && d <= toDay;
+    },
   );
   const atts = evs.map((e) => e.payload as AttemptPayload);
   const right = atts.filter((a) => a.success && !a.hint);
@@ -172,10 +177,10 @@ function weekStats(from: number, to: number) {
 
 function WeekCard() {
   useStore();
-  const now = Date.now();
-  const W = 7 * 86_400_000;
-  const cur = weekStats(now - W, now + 1);
-  const prev = weekStats(now - 2 * W, now - W);
+  // dias de calendário: hoje e os 6 anteriores, contra os 7 antes deles
+  const t = todayNum();
+  const cur = weekStats(t - 6, t);
+  const prev = weekStats(t - 13, t - 7);
   if (!cur.n && !prev.n) return null;
   const trend = (a: number, b: number, n: number) =>
     !n || Math.abs(a - b) < 0.02 ? '' : a > b ? ' ▲' : ' ▼';

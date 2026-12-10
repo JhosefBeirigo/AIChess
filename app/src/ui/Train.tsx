@@ -101,7 +101,7 @@ function sessionStats(sessionId: string) {
   const s = store.state;
   const cutMs = s.progress?.start.cutMs ?? (s.settings.cutMs as number | undefined) ?? 20_000;
   const atts = store.events.filter((e) => e.type === 'attempt' && (e.payload as AttemptPayload).sessionId === sessionId).map((e) => e.payload as AttemptPayload);
-  const right = atts.filter((a) => a.success);
+  const right = atts.filter((a) => a.success && !a.hint);
   const fast = right.filter((a) => a.timeMs < cutFor(a.len, cutMs)).length;
   return { n: atts.length, right: right.length, fast, cutMs };
 }
@@ -171,7 +171,8 @@ export function Train({ onExit }: { onExit: () => void }) {
   const [confirmExit, setConfirmExit] = useState(false);
   const requestExit = () => (store.puzzleActive ? setConfirmExit(true) : onExit());
   useEffect(() => {
-    const ask = () => setConfirmExit(true);
+    // "voltar" do Android: abre a pergunta; com ela aberta, fecha (continua resolvendo)
+    const ask = () => setConfirmExit((open) => !open);
     addEventListener('aichess:exit-request', ask);
     return () => removeEventListener('aichess:exit-request', ask);
   }, []);
@@ -309,13 +310,25 @@ export function Train({ onExit }: { onExit: () => void }) {
 }
 
 function ConfirmExit({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+  const stay = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    stay.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onStay();
+      }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, []);
   return (
     <div class="modal-backdrop" onClick={onStay}>
       <div class="card modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <h3>Sair da sessão?</h3>
         <p>O puzzle em andamento será descartado: não conta nem como erro nem como acerto.</p>
         <div class="row">
-          <button class="primary" onClick={onStay}>Continuar resolvendo</button>
+          <button class="primary" ref={stay} onClick={onStay}>Continuar resolvendo</button>
           <button onClick={onLeave}>Sair</button>
         </div>
       </div>
@@ -383,6 +396,8 @@ function PuzzleView({ pick, ctx, onDone, onExit, practice = false, onResult }: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // tecla segurada não repete a ação, e um Enter duplo em "Próximo" não pula o cálculo do puzzle seguinte
+      // diálogo de confirmação aberto: as teclas são dele
+      if (document.querySelector('.modal-backdrop')) return;
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || busy.current || performance.now() - mountedAt.current < 400) return;
       // campos de texto ficam com todas as teclas; botão/link focado pelo teclado (Tab) fica com Enter/Espaço.
       // Foco deixado por um clique de mouse (ex.: "Desfazer") não conta: o tabuleiro não tira o foco dele.
@@ -570,7 +585,7 @@ function PuzzleView({ pick, ctx, onDone, onExit, practice = false, onResult }: {
     store.puzzleActive = !practice && result === null && (stage === 'play' || stage === 'calc');
   }, [stage, result]);
   useEffect(() => () => void (store.puzzleActive = false), []);
-  const canHint = stage === 'play' && result === null && pick.phase !== 'placement' && game.current.pos.turn === game.current.player;
+  const canHint = stage === 'play' && result === null && !saveError && !promo && pick.phase !== 'placement' && game.current.pos.turn === game.current.player;
   // depois de um erro, a solução aparece no tabuleiro principal (diagnóstico e revisão)
   const showSolution = result === false && (stage === 'diagnose' || stage === 'review');
   // PC: dicas do tema no painel ao lado (não na Simulação/treino misto, que escondem o tema)
@@ -749,7 +764,11 @@ function Review({ pick, success, grade, preconditions, onNext, slow, timeMs, pra
       <h3 class={success ? 'good' : 'bad'}>{success ? 'Correto!' : 'Solução'}</h3>
       {grade && <p class="small">Cálculo: <strong>{{ complete: 'linha completa', partial: 'parcial', wrong: 'lance errado' }[grade]}</strong></p>}
       {success && <p class="moves">{sans.join(' ')}</p>}
-      {success && hinted && !practice && <p class="small notice-text">Certo, com dica: não conta para a métrica nem para o rating, e volta para revisão.</p>}
+      {success && hinted && !practice && (
+        <p class="small notice-text">
+          Certo, com dica: não conta para a métrica nem para o rating{pick.level === 'W' ? ' (no Woodpecker, conta como erro do ciclo)' : ', e volta para revisão'}.
+        </p>
+      )}
       {practice && <p class="small muted">Treino livre: nada foi gravado.</p>}
       {autoNext && <p class="small muted">Indo para o próximo… (toque em qualquer lugar para ficar aqui)</p>}
       {slow && (
