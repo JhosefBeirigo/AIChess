@@ -3,13 +3,15 @@
 const KEY = 'aichess.prefs';
 
 export interface Prefs {
-  /** sons de lance, captura, acerto e erro */
+  /** sons de lance, captura, xeque, acerto e erro */
   sound: boolean;
+  /** 'wood': batidas de madeira (padrão); 'simple': sons discretos da primeira versão */
+  soundStyle: 'wood' | 'simple';
   /** após acertar, passa sozinho para o próximo puzzle */
   autoNext: boolean;
 }
 
-const DEFAULTS: Prefs = { sound: true, autoNext: false };
+const DEFAULTS: Prefs = { sound: true, soundStyle: 'wood', autoNext: false };
 
 export function getPrefs(): Prefs {
   try {

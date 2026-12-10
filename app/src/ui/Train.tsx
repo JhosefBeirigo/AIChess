@@ -484,6 +484,7 @@ function PuzzleView({ pick, ctx, onDone, onExit, practice = false, onResult }: {
     setFen(fenOf(g));
     if (r.lastMove) setLastMove(chessgroundMove(r.lastMove) as Key[]);
     // o jogo já avançou: sai do rascunho antes de gravar (se a gravação falhar, o "Tentar de novo" não reaplica a linha)
+    // a linha inteira é aplicada de uma vez: um som neutro de lance basta (sem captura/xeque)
     playSound(r.outcome === 'wrong' ? 'wrong' : r.outcome === 'solved' ? 'correct' : 'move');
     if (r.outcome === 'wrong' || r.outcome === 'solved') {
       if (r.outcome === 'wrong') noteWrong(calcLine[r.applied]);
@@ -509,14 +510,14 @@ function PuzzleView({ pick, ctx, onDone, onExit, practice = false, onResult }: {
     }
     if (stage === 'calc') {
       const m = asNormal(parseSquare(from)!, parseSquare(to)!, role);
-      playSound(isCapture(calcPos, m) ? 'capture' : 'move');
+      playSound(moveSound(calcPos, m));
       setCalcLine((l) => [...l, m]);
       return;
     }
     const move = asNormal(parseSquare(from)!, parseSquare(to)!, role);
-    const captured = isCapture(g.pos, move);
+    const sound = moveSound(g.pos, move);
     const res = playUser(g, move);
-    playSound(res === 'wrong' ? 'wrong' : res === 'solved' ? 'correct' : captured ? 'capture' : 'move');
+    playSound(res === 'wrong' ? 'wrong' : res === 'solved' ? 'correct' : sound);
     if (res === 'wrong') noteWrong(move);
     setFen(fenOf(g));
     setLastMove([from, to]);
@@ -525,7 +526,7 @@ function PuzzleView({ pick, ctx, onDone, onExit, practice = false, onResult }: {
     clock.current.pause();
     setTimeout(() => {
       const next = g.solution[g.ply];
-      if (next && g.pos.turn !== g.player) playSound(isCapture(g.pos, next) ? 'capture' : 'move');
+      if (next && g.pos.turn !== g.player) playSound(moveSound(g.pos, next));
       const m = playOpponent(g);
       if (m) setLastMove(chessgroundMove(m) as Key[]);
       setFen(fenOf(g));
@@ -806,6 +807,13 @@ function Review({ pick, success, grade, preconditions, onNext, slow, timeMs, pra
   );
 }
 
+
+/** Som do lance: xeque tem prioridade, depois captura. */
+function moveSound(pos: PuzzleGame['pos'], m: Move): 'move' | 'capture' | 'check' {
+  const after = pos.clone();
+  after.play(m);
+  return after.isCheck() ? 'check' : isCapture(pos, m) ? 'capture' : 'move';
+}
 
 /** Captura (inclui en passant: peão mudando de coluna para casa vazia). */
 function isCapture(pos: PuzzleGame['pos'], m: Move): boolean {

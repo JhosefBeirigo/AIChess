@@ -210,7 +210,20 @@ function ComfortCard() {
   return (
     <div class="card">
       <h3>Conforto</h3>
-      <label class="row"><input type="checkbox" checked={prefs.sound} onChange={() => toggle('sound')} /> Sons (lance, captura, acerto e erro)</label>
+      <label class="row"><input type="checkbox" checked={prefs.sound} onChange={() => toggle('sound')} /> Sons (lance, captura, xeque, acerto e erro)</label>
+      {prefs.sound && (
+        <label class="row">Estilo dos sons
+          <select value={prefs.soundStyle} onChange={(e) => {
+            setPref('soundStyle', (e.target as HTMLSelectElement).value as 'wood' | 'simple');
+            setPrefs(getPrefs());
+            playSound('move');
+            setTimeout(() => playSound('capture'), 350);
+          }}>
+            <option value="wood">Madeira (estilo dos sites de xadrez)</option>
+            <option value="simple">Simples</option>
+          </select>
+        </label>
+      )}
       <label class="row"><input type="checkbox" checked={prefs.autoNext} onChange={() => toggle('autoNext')} /> Ir sozinho para o próximo puzzle depois de acertar</label>
       <h4>Setas e círculos no tabuleiro</h4>
       {android ? (
