@@ -18,7 +18,10 @@ import { cutFor, tzOffsetNow } from '../core/rules';
 import type { AttemptPayload, ErrorCategory } from '../core/types';
 import { store, useStore } from '../store';
 import { Board, CgPiece, TurnBadge } from './Board';
-import { INTROS } from '../content/themes';
+import { CYCLES, INTROS } from '../content/themes';
+import { cyclePlan, MAX_CYCLES } from '../core/woodpecker';
+import type { Woodpecker } from '../core/fold';
+import { CycleStatus, fmtMs } from './woodpecker';
 import { playSound } from './sound';
 import { getPrefs } from './prefs';
 import { CutCard } from './screens';
@@ -122,7 +125,7 @@ const DONE_TEXT: Record<string, string> = {
   ceiling: 'Teto da sessão atingido.',
   quota: 'Cota do dia cumprida.',
   reviewOnly: 'Revisões concluídas.',
-  woodpeckerRest: 'Ciclo Woodpecker de hoje concluído. O próximo fica para amanhã.',
+  woodpeckerRest: 'Folga do Woodpecker: o descanso entre ciclos faz parte do método.',
   extraLimit: 'Limite de 20 extras por dia atingido.',
   empty: 'Não há mais puzzles disponíveis para esta etapa agora.',
 };
@@ -167,6 +170,10 @@ export function Train({ onExit }: { onExit: () => void }) {
   // puzzles errados nesta sessão (para o treino livre no fim) e o treino livre em andamento
   const missed = useRef<Pick[]>([]);
   const [practice, setPractice] = useState<{ list: Pick[]; i: number } | null>(null);
+  // conjunto Woodpecker encerrado nesta sessão: mostra o resultado antes de seguir o currículo
+  const [wpSet] = useState(() => store.state.woodpecker?.setId ?? null);
+  const [finished, setFinished] = useState<Woodpecker | null>(null);
+  const finishedShown = useRef(false);
   // confirmação antes de sair com um puzzle em andamento (✕ ou "voltar" do Android)
   const [confirmExit, setConfirmExit] = useState(false);
   const requestExit = () => (store.puzzleActive ? setConfirmExit(true) : onExit());
@@ -177,6 +184,8 @@ export function Train({ onExit }: { onExit: () => void }) {
     return () => removeEventListener('aichess:exit-request', ask);
   }, []);
 
+  // "continuar" vale para a etapa em que foi aceito: troca de tema ou bloco volta a oferecer a parada
+  const resetContinue = () => { ctx.current.continueExtra = false; ctx.current.continueCycle = false; };
   const advance = async () => {
     setCur(null);
     setError(null);
@@ -190,6 +199,11 @@ export function Train({ onExit }: { onExit: () => void }) {
       }
       // tema novo (ou Woodpecker/Simulação) começa pela apresentação
       await store.runAuto();
+      const done = store.state.woodpeckerDone.find((w) => w.setId === wpSet);
+      if (done && !finishedShown.current) {
+        finishedShown.current = true;
+        return setFinished(done);
+      }
       // revisões vencidas vêm antes da apresentação do tema novo
       const n = await resolveNext(ctx.current);
       const isReview = n.kind === 'puzzle' && (n.slot === 'review' || n.slot === 'warmup');
@@ -235,7 +249,7 @@ export function Train({ onExit }: { onExit: () => void }) {
     return (
       <div class="card">
         <h2>Treino livre concluído</h2>
-        <p>Você refez os {practice.list.length} puzzles que tinha errado. Eles também voltam nas revisões, nos próximos dias.</p>
+        <p>Você refez os {practice.list.length} puzzles que tinha errado. {practice.list.every((p) => p.level === 'W') ? 'No Woodpecker, eles voltam no próximo ciclo.' : 'Eles também voltam nas revisões, nos próximos dias.'}</p>
         <button class="primary" onClick={() => setPractice(null)}>Voltar</button>
       </div>
     );
@@ -258,8 +272,44 @@ export function Train({ onExit }: { onExit: () => void }) {
         </div>
       </div>
     );
-  if (intro) return <IntroGate introKey={intro} onStart={() => { setIntro(null); advance(); }} onExit={onExit} />;
+  if (finished)
+    return (
+      <div class="card">
+        <h2>Woodpecker do Bloco {finished.block} concluído</h2>
+        <p>
+          {finished.cycles.length < MAX_CYCLES
+            ? `Você resolveu o conjunto inteiro num único dia, no ciclo ${finished.cycles.length}: o reconhecimento ficou automático.`
+            : `Você completou os ${MAX_CYCLES} ciclos.`}
+        </p>
+        <p class="small">
+          Do ciclo 1 ao {finished.cycles.length}: {fmtMs(finished.cycles[0].totalMs)} → {fmtMs(finished.cycles.at(-1)!.totalMs)}, acerto{' '}
+          {Math.round((finished.cycles[0].correct / finished.puzzles.length) * 100)}% → {Math.round((finished.cycles.at(-1)!.correct / finished.puzzles.length) * 100)}%.
+          O registro completo fica na aba Woodpecker.
+        </p>
+        <div class="row">
+          <button class="primary" data-primary onClick={() => { setFinished(null); resetContinue(); advance(); }}>
+            {finished.block >= 4 ? 'Seguir para a Simulação' : 'Seguir para o próximo bloco'}
+          </button>
+          <button onClick={onExit}>Sair</button>
+        </div>
+      </div>
+    );
+  if (intro) return <IntroGate introKey={intro} onStart={() => { setIntro(null); resetContinue(); advance(); }} onExit={onExit} />;
   if (!cur) return <div class="center muted">Carregando…</div>;
+  if (cur.kind === 'offerExtra' && st.state.woodpecker)
+    return (
+      <div class="card">
+        <h2>Meta de hoje cumprida</h2>
+        <SessionSummary id={ctx.current.id} startR={startR} />
+        <CycleStatus w={st.state.woodpecker} />
+        <p class="small">Pode parar aqui, ou continuar e adiantar o ciclo: terminar antes do prazo é permitido.</p>
+        <div class="row">
+          <button class="primary" onClick={() => { ctx.current.continueCycle = true; advance(); }}>Continuar o ciclo</button>
+          <button onClick={onExit}>Encerrar</button>
+        </div>
+        {repeat}
+      </div>
+    );
   if (cur.kind === 'offerExtra')
     return (
       <div class="card">
@@ -285,6 +335,7 @@ export function Train({ onExit }: { onExit: () => void }) {
       <div class="card">
         <h2>Sessão encerrada</h2>
         <p>{cur.kind === 'done' ? DONE_TEXT[cur.reason] : ''}</p>
+        {cur.kind === 'done' && cur.reason === 'woodpeckerRest' && st.state.woodpecker && <CycleStatus w={st.state.woodpecker} />}
         {sessionStats(ctx.current.id).n ? <SessionSummary id={ctx.current.id} startR={startR} /> : <p class="muted">{count} puzzles nesta sessão.</p>}
         <div class="row">
           <button class="primary" onClick={onExit}>Voltar</button>
@@ -305,6 +356,18 @@ export function Train({ onExit }: { onExit: () => void }) {
         onExit={requestExit}
         onResult={(solved) => { if (!solved && !missed.current.some((m) => m.puzzle.id === pick.puzzle.id)) missed.current.push(pick); }}
       />
+    </>
+  );
+}
+
+/** Linha do cabeçalho no Woodpecker; `named`: o título é o tema, então a linha diz "Woodpecker". */
+function WoodpeckerHead({ cycle, named }: { cycle: number; named: boolean }) {
+  const w = useStore().state.woodpecker;
+  const plan = w ? cyclePlan(w, today({ now: Date.now(), tzOffset: tzOffsetNow() } as SessionCtx)) : null;
+  return (
+    <>
+      {`${named ? 'Woodpecker · ' : ''}ciclo ${cycle} de ${MAX_CYCLES} · ${CYCLES[cycle - 1].name}`}
+      {plan && ` · hoje ${plan.doneToday}/${plan.dailyGoal}`}
     </>
   );
 }
@@ -599,12 +662,14 @@ function PuzzleView({ pick, ctx, onDone, onExit, practice = false, onResult }: {
       <header class="train-head">
         <button class="ghost" onClick={onExit} aria-label="Sair">✕</button>
         <div>
-          <strong>{pick.phase === 'simulation' || pick.phase === 'placement' ? PHASE_LABEL[pick.phase] : themeName(pick.theme)}</strong>
+          {/* Simulação e Woodpecker embaralhado (ciclo 2+) escondem o tema: a pista enfraqueceria o reconhecimento */}
+          <strong>{pick.phase === 'simulation' || pick.phase === 'placement' || (pick.cycle ?? 1) > 1 ? PHASE_LABEL[pick.phase] : themeName(pick.theme)}</strong>
           <div class="muted small">
             {pick.phase === 'placement'
               ? `Puzzle ${Math.min(20, placementNo)} de 20`
-              : <>{PHASE_LABEL[pick.phase]} {SLOT_LABEL[pick.slot] && `· ${SLOT_LABEL[pick.slot]}`}</>}
-            {pick.cycle ? ` · ciclo ${pick.cycle}` : ''}
+              : pick.cycle
+                ? <WoodpeckerHead cycle={pick.cycle} named={pick.cycle === 1} />
+                : <>{PHASE_LABEL[pick.phase]} {SLOT_LABEL[pick.slot] && `· ${SLOT_LABEL[pick.slot]}`}</>}
           </div>
         </div>
         <div class="clock">{secs}s</div>

@@ -1,12 +1,13 @@
 # AIChess
 
-Treino de táticas de xadrez com currículo (Steps + chess.com), métrica de avanço, revisão espaçada (Leitner) e Woodpecker. Puzzles da base CC0 do [Lichess](https://database.lichess.org/). PWA que funciona offline no celular e no PC; o progresso fica só no dispositivo.
+Treino de táticas de xadrez em três etapas: **entender** (currículo de 20 temas, Steps + chess.com, com métrica de avanço e revisão Leitner dos erros), **automatizar** (método Woodpecker completo ao fim de cada bloco: conjunto fixo, 7 ciclos de 28 a 1 dia, com folga entre eles) e **aplicar** (treino misto sem mostrar o tema). Puzzles da base CC0 do [Lichess](https://database.lichess.org/). PWA que funciona offline no celular e no PC; o progresso fica só no dispositivo.
 
 A especificação completa está em [projeto-assistente-puzzles.md](projeto-assistente-puzzles.md) (as seções citadas no código, como §3.2, referem-se a ela).
 
 ## Recursos
 
-- Guia do método na primeira abertura (e em Config → Como funciona o método).
+- Guia do método na primeira abertura (e em Config → Como funciona o método), com o plano inteiro e o porquê de cada etapa. As telas Hoje e Woodpecker mostram sempre "o que estamos fazendo" e "por quê".
+- Woodpecker com montagem guiada (horas por semana → tamanho do conjunto e carga por dia), meta diária, folga entre ciclos, ordem embaralhada a partir do ciclo 2 e registro por ciclo (tempo, média, acertos, erros e esquecidos). O conjunto fica na faixa de 65–85% de acerto esperado no ciclo 1, e o app avisa se o ciclo caminhar para fora dela.
 - Apresentação de cada tema antes de começar: por que ele vem agora, a ideia, como reconhecer, como executar, erros comuns e 3 exemplos com solução.
 - Modo "calcule antes de mover" no tabuleiro: você joga a linha com os dois lados num rascunho. Só os seus lances decidem o acerto; prever outra defesa não reprova.
 - Sincronização entre aparelhos por um Gist secreto do GitHub (token com escopo `gist`, guardado só no aparelho). O merge é a união dos eventos.

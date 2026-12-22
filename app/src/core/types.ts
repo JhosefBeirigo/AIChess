@@ -93,16 +93,34 @@ export type EventBody =
   | { type: 'errorTagged'; payload: { attemptId: string; category: ErrorCategory } }
   | { type: 'settingSet'; payload: { key: SettingKey; value: number | boolean } }
   | { type: 'placementDone'; payload: { R: number } }
-  | { type: 'woodpeckerCreated'; payload: { setId: string; block: number; puzzles: Puzzle[] } }
+  | { type: 'woodpeckerCreated'; payload: WoodpeckerCreated }
   | {
       type: 'woodpeckerCycleDone';
-      payload: { setId: string; cycle: number; totalMs: number; correct: number; singleSession: boolean; tzOffset: number };
+      // totalMs inclui 30 s por erro; rawMs é o tempo de relógio; missed = ids errados no ciclo
+      payload: {
+        setId: string; cycle: number; totalMs: number; rawMs: number; correct: number; missed: string[];
+        startDay: number; endDay: number; tzOffset: number;
+      };
     }
+  // bloco sem inéditos suficientes na faixa do Woodpecker (rating baixo): o usuário pulou o Woodpecker dele
+  | { type: 'woodpeckerSkipped'; payload: { block: number; available: number } }
+  // recomeço do programa (versão nova do método): o fold ignora os eventos anteriores do mesmo aparelho
+  | { type: 'programReset'; payload: { version: number } }
   // undo: desfaz uma exclusão (mesmo tipo de evento, para aparelhos com versão antiga não recusarem a sincronização)
   | { type: 'puzzleExcluded'; payload: { puzzleId: string; reason: string; undo?: boolean } }
   | { type: 'themeStarted'; payload: ThemeStarted }
   | { type: 'phaseDecision'; payload: PhaseDecision }
   | { type: 'introSeen'; payload: { key: string; exampleIds: string[] } };
+
+/** Conjunto Woodpecker montado pelo usuário ao fim de um bloco (§3.8). */
+export interface WoodpeckerCreated {
+  setId: string;
+  block: number;
+  /** na ordem do ciclo 1 (tema a tema, como num livro); os ciclos seguintes embaralham */
+  puzzles: Puzzle[];
+  hoursPerWeek: number;
+  secPerPuzzle: number; // estimativa usada para sugerir o tamanho
+}
 
 export type AppEvent = { id: string; deviceId: string; ts: number } & EventBody;
 

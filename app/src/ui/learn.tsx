@@ -2,13 +2,14 @@
 import type { Key } from 'chessground/types';
 import { chessgroundMove } from 'chessops/compat';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { METHOD_PAGES, INTROS, SIMULATION_INTRO, WOODPECKER_INTRO } from '../content/themes';
+import { METHOD_PAGES, INTROS, SIMULATION_INTRO } from '../content/themes';
 import { phaseDays, themeByKey, themeName, THEMES } from '../core/curriculum';
 import { fenOf, solutionSan, startGame } from '../core/play';
 import { pickExamples } from '../core/selector';
 import type { Puzzle } from '../core/types';
 import { store, useStore } from '../store';
 import { Board, TurnBadge } from './Board';
+import { WoodpeckerSetup } from './woodpecker';
 
 /** Tabuleiro com a solução passo a passo. `hidden`: começa escondendo a solução (exercício). */
 export function SolutionStepper({ puzzle, hidden = false, keys = false, main = false }: { puzzle: Puzzle; hidden?: boolean; keys?: boolean; main?: boolean }) {
@@ -140,6 +141,13 @@ function Examples({ puzzles }: { puzzles: Puzzle[] }) {
  * Ao confirmar, grava `introSeen` com os exemplos (que ficam fora do treino).
  */
 export function IntroGate({ introKey, onStart, onExit }: { introKey: string; onStart: () => void; onExit: () => void }) {
+  // fim de bloco: a apresentação do Woodpecker é também a montagem do conjunto
+  if (introKey.startsWith('woodpecker-'))
+    return <WoodpeckerSetup block={+introKey.slice('woodpecker-'.length)} introKey={introKey} onStart={onStart} onExit={onExit} />;
+  return <TopicIntro introKey={introKey} onStart={onStart} onExit={onExit} />;
+}
+
+function TopicIntro({ introKey, onStart, onExit }: { introKey: string; onStart: () => void; onExit: () => void }) {
   const s = useStore().state;
   const [examples, setExamples] = useState<Puzzle[] | null>(null);
   const isTheme = !!INTROS[introKey];
@@ -157,7 +165,7 @@ export function IntroGate({ introKey, onStart, onExit }: { introKey: string; onS
     onStart();
   };
 
-  const text = introKey === 'simulation' ? SIMULATION_INTRO : introKey.startsWith('woodpecker') ? WOODPECKER_INTRO : null;
+  const text = introKey === 'simulation' ? SIMULATION_INTRO : null;
   return (
     <div class="stack">
       <div class="card intro">

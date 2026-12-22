@@ -1,9 +1,9 @@
 // Simulador de calendário para testes: aplica eventos e joga dias inteiros com o seletor real.
 import { proposedCut } from '../src/core/advance';
 import { THEMES } from '../src/core/curriculum';
-import { apply, initialState, type State } from '../src/core/fold';
+import { apply, initialState, woodpeckerDue, type State } from '../src/core/fold';
 import { nextAuto } from '../src/core/orchestrate';
-import { next, type Packs, type SessionCtx } from '../src/core/selector';
+import { buildWoodpecker, next, WP_SKIP_BELOW, type Packs, type SessionCtx } from '../src/core/selector';
 import type { AppEvent, AttemptPayload, EventBody, Manifest, Puzzle } from '../src/core/types';
 
 export const DAY = 86_400_000;
@@ -46,6 +46,8 @@ export class Sim {
     public lookup = defaultLookup,
     public rng: () => number = () => 0.5,
     public ceilingMs = 60 * 60_000,
+    /** tamanho do conjunto Woodpecker que o "usuário" escolhe na montagem (0 = não monta) */
+    public wpSize = 100,
   ) {}
   push(body: EventBody) {
     const e = ev(this.now, body);
@@ -61,7 +63,20 @@ export class Sim {
         continue;
       }
       const a = nextAuto(this.s, this.manifest, this.packs, this.rng, 0);
-      if (!a) return;
+      if (!a) {
+        // fim de bloco: o usuário monta o conjunto Woodpecker (tela guiada)
+        const block = !this.s.progress && !this.s.woodpecker ? woodpeckerDue(this.s) : null;
+        if (block === null || !this.wpSize) return; // wpSize 0: o usuário ainda não montou
+        const puzzles = buildWoodpecker(this.s, block, this.packs, this.rng, this.wpSize);
+        if ('needPack' in puzzles) throw new Error('pack');
+        // como a montagem: com poucos inéditos na faixa (rating baixo), o usuário pula o bloco
+        if (puzzles.length < WP_SKIP_BELOW) {
+          this.push({ type: 'woodpeckerSkipped', payload: { block, available: puzzles.length } });
+          continue;
+        }
+        this.push({ type: 'woodpeckerCreated', payload: { setId: `wp${block}`, block, puzzles, hoursPerWeek: 3, secPerPuzzle: 90 } });
+        continue;
+      }
       if (a.kind === 'needPack') throw new Error('pack');
       this.push(a.body);
     }
@@ -74,11 +89,16 @@ export class Sim {
   }
   /** Joga um dia: resolve tudo o que o seletor oferecer. */
   last: string = '';
-  day(solve: (pick: { level: string; slot: string; puzzle: Puzzle }, i: number) => { success: boolean; timeMs: number }, extra = false) {
-    const ctx = this.ctx({ continueExtra: extra });
+  day(
+    solve: (pick: { level: string; slot: string; puzzle: Puzzle }, i: number) => { success: boolean; timeMs: number },
+    extra = false,
+    until?: (s: State) => boolean, // encerra o dia quando a condição vale
+  ) {
+    const ctx = this.ctx({ continueExtra: extra, continueCycle: extra });
     const picks: string[] = [];
     for (let i = 0; i < 400; i++) {
       this.auto();
+      if (until?.(this.s)) break;
       const n = next(this.s, this.packs, { ...ctx, now: this.now });
       this.last = n.kind === 'done' ? n.reason : n.kind;
       if (n.kind !== 'puzzle') break;

@@ -4,6 +4,7 @@ import { currentMetric, proposedCut, requiredDays } from '../core/advance';
 import { THEMES, themeByKey, themeName, type Theme } from '../core/curriculum';
 import { dayQuotaMet, QUOTA, inSimulation, pendingIntro, woodpeckerDue, type State } from '../core/fold';
 import { ThemeStudy } from './learn';
+import { CycleStatus, NowBox } from './woodpecker';
 import { dueCards, pauseDays } from '../core/selector';
 import { cutFor, dayOf, tzOffsetNow } from '../core/rules';
 import { exportBackup, type Backup } from '../data/db';
@@ -14,7 +15,8 @@ import { applyBoardTheme, applyPieceSet, BOARD_THEMES, boardThemeKey, PIECE_SETS
 import { CgPiece } from './Board';
 import { getPrefs, setPref } from './prefs';
 import { playSound } from './sound';
-import { store, useStore } from '../store';
+import { RESET_NOTICE_KEY, store, useStore } from '../store';
+import { cyclePlan } from '../core/woodpecker';
 import type { AttemptPayload, SettingKey } from '../core/types';
 
 const PHASE: Record<string, string> = { immersion: 'Imersão', deepening: 'Aprofundamento', consolidation: 'Consolidação' };
@@ -31,11 +33,23 @@ function quotaText(s: State): string {
   return `reteste ${p.count.retest}/${QUOTA.retest} · tema fraco ${p.count.weak}/${QUOTA.weak}`;
 }
 
+/** Dia de folga entre ciclos do Woodpecker (sem tema em andamento). */
+const restDay = (s: State) => !s.progress && !!s.woodpecker && cyclePlan(s.woodpecker, todayNum()).restUntil !== null;
+
+function startLabel(s: State, due: number): string {
+  const intro = pendingIntro(s);
+  if (restDay(s)) return due ? 'Fazer as revisões' : 'Folga hoje';
+  if (!intro) return 'Começar sessão';
+  if (intro.startsWith('woodpecker-')) return 'Montar o conjunto Woodpecker';
+  return intro === 'simulation' ? 'Conhecer a Simulação' : 'Conhecer o novo tema';
+}
+
 export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: string) => void }) {
   const st = useStore();
   const s = st.state;
   const [rating, setRating] = useState('');
-  const due = dueCards(s, todayNum()).length;
+  // como o seletor: só fichas cujo puzzle está copiado no aparelho
+  const due = dueCards(s, todayNum()).filter((c) => st.lookup.has(c.puzzleId)).length;
   const cut = proposedCut(s);
   const lastBackup = s.settings.lastBackup as number | undefined;
   const sync = getSyncConfig();
@@ -47,6 +61,7 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
   if (!s.ratingKnown)
     return (
       <div class="stack">
+        <ResetNotice />
         <div class="card">
           <h2>Bem-vindo ao AIChess</h2>
           <p>Para calibrar a dificuldade, informe seu rating de <strong>puzzles</strong> do Lichess (não o de partidas) ou faça o nivelamento com 20 puzzles.</p>
@@ -71,6 +86,7 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
   const wp = s.woodpecker;
   return (
     <div class="stack">
+      <ResetNotice />
       {cut && <CutCard />}
       {backupOld && <div class="card notice small">{lastBackup ? 'Seu último backup tem mais de 7 dias.' : 'Você ainda não fez backup.'} Ative a sincronização ou exporte em Config., principalmente se usa outro aparelho.</div>}
       {sync?.lastError && <div class="card notice small bad">Sincronização: {sync.lastError}</div>}
@@ -78,7 +94,7 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
       <div class="card hero">
         {p ? (
           <>
-            <div class="muted small">Bloco {themeByKey(p.start.theme)!.block} · tema {p.index + 1}/{THEMES.length}{p.start.cycle === 2 ? ' · ciclo repetido' : ''}</div>
+            <div class="muted small">Bloco {themeByKey(p.start.theme)!.block} · tema {p.index + 1}/{THEMES.length}{p.start.cycle === 2 ? ' · repetição do tema' : ''}</div>
             <h2 class="link" onClick={() => onTheme(p.start.theme)}>{themeName(p.start.theme)}</h2>
             {/* cota de hoje já contada: hoje foi o dia `daysDone`, não o seguinte */}
             <p>{PHASE[p.phase]} · dia {Math.min(s.lastDayCounted === todayNum() ? Math.max(1, p.daysDone) : p.daysDone + 1, requiredDays(p))} de {requiredDays(p)}{p.extensions ? ` (+${p.extensions} extensão)` : ''}</p>
@@ -86,24 +102,46 @@ export function Today({ onTrain, onTheme }: { onTrain: () => void; onTheme: (k: 
           </>
         ) : wp ? (
           <>
-            <div class="muted small">Bloco {wp.block}</div>
+            <div class="muted small">Bloco {wp.block} · {wp.puzzles.length} puzzles</div>
             <h2>Woodpecker</h2>
-            <p>Ciclo {wp.cycles.length + 1} · {wp.current.size}/{wp.puzzles.length} resolvidos</p>
+            <CycleStatus w={wp} />
+          </>
+        ) : woodpeckerDue(s) !== null ? (
+          <>
+            <div class="muted small">Bloco {woodpeckerDue(s)} concluído</div>
+            <h2>Woodpecker</h2>
+            <p>Hora de montar o conjunto fixo do bloco e começar os 7 ciclos.</p>
           </>
         ) : inSimulation(s) ? (
           <>
             <h2>Fase de Simulação</h2>
-            <p>Treino misto dos temas estudados, sem mostrar o tema.</p>
           </>
         ) : (
           <p>Preparando o próximo tema…</p>
         )}
+        <NowBox s={s} label={false} />
         <p class="small muted">Revisões pendentes: {due} · seu rating: {Math.round(s.R)}</p>
         {s.progress && pauseDays(s, todayNum()) > 2 && <p class="small">Você ficou mais de 2 dias fora: a sessão começa com 15 min de revisão do tema.</p>}
-        <button class="primary big" data-start onClick={onTrain}>{pendingIntro(s) ? 'Conhecer o novo tema' : 'Começar sessão'}</button>
+        <button class="primary big" data-start disabled={restDay(s) && !due} onClick={onTrain}>{startLabel(s, due)}</button>
       </div>
       <WeekCard />
-      {woodpeckerDue(s) !== null && !wp && <p class="muted small">Woodpecker do bloco em preparação.</p>}
+    </div>
+  );
+}
+
+/** Aviso único, depois do recomeço da versão 2, para quem já usava o app. */
+function ResetNotice() {
+  const [show, setShow] = useState(() => localStorage.getItem(RESET_NOTICE_KEY) === '1');
+  if (!show) return null;
+  return (
+    <div class="card notice">
+      <h3>O método mudou e o progresso recomeçou</h3>
+      <p class="small">
+        O app agora segue o método Woodpecker por inteiro: ao fim de cada bloco de temas, um conjunto fixo resolvido em até 7 ciclos,
+        com prazos de 28 dias a 1 dia. Como as etapas e o registro mudaram, o progresso anterior foi zerado e o
+        guia do método mostra o plano novo. Configurações como o teto da sessão também voltaram ao padrão: confira em Config.
+      </p>
+      <button onClick={() => { localStorage.removeItem(RESET_NOTICE_KEY); setShow(false); }}>Entendi</button>
     </div>
   );
 }
@@ -479,37 +517,6 @@ export function Progress({ onTheme }: { onTheme: (k: string) => void }) {
   );
 }
 
-export function WoodpeckerView() {
-  const s = useStore().state;
-  const w = s.woodpecker;
-  if (!w)
-    return (
-      <div class="card">
-        <h2>Woodpecker</h2>
-        <p class="muted">Um conjunto fixo de 80 puzzles é criado ao fim de cada bloco (1 a 4) e resolvido em ciclos cada vez mais rápidos.</p>
-        <p class="small">Blocos concluídos: {[...s.blocksDone].sort().join(', ') || 'nenhum'}</p>
-      </div>
-    );
-  const fmt = (ms: number) => `${Math.floor(ms / 60000)}min ${Math.round((ms % 60000) / 1000)}s`;
-  const last = w.cycles.at(-1);
-  const curMs = [...w.current.values()].reduce((t, r) => t + r.timeMs + (r.success ? 0 : 30_000), 0);
-  return (
-    <div class="card">
-      <h2>Woodpecker · Bloco {w.block}</h2>
-      <p>Ciclo {w.cycles.length + 1}: {w.current.size}/{w.puzzles.length} · {fmt(curMs)}</p>
-      {last && <p>Meta do ciclo: ≤ {fmt(last.totalMs / 2)}</p>}
-      <table class="themes">
-        <thead><tr><th>Ciclo</th><th>Tempo</th><th>Acerto</th><th>Sessão única</th></tr></thead>
-        <tbody>
-          {w.cycles.map((c, i) => (
-            <tr><td>{i + 1}</td><td>{fmt(c.totalMs)}</td><td>{pct(c.correct / w.puzzles.length)}</td><td>{c.singleSession ? 'sim' : 'não'}</td></tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 export function Settings({ onGuide }: { onGuide: () => void }) {
   const st = useStore();
   const s = st.state;
@@ -555,8 +562,12 @@ export function Settings({ onGuide }: { onGuide: () => void }) {
       } catch {
         return setMsg('Este arquivo não é um backup do AIChess (ou está corrompido). Nada foi importado.');
       }
-      const added = await store.importBackup(data);
-      setMsg(added ? `Importação concluída: ${added} eventos novos.` : 'Nada novo: este backup já estava todo neste aparelho.');
+      const { added, legacy } = await store.importBackupDetailed(data);
+      setMsg(
+        added ? `Importação concluída: ${added} eventos novos.${legacy ? ` ${legacy} eram da versão anterior do método e não contam.` : ''}`
+        : legacy ? 'Este backup é da versão anterior do método, cujo progresso recomeçou do zero: nada dele foi importado.'
+        : 'Nada novo: este backup já estava todo neste aparelho.',
+      );
     } catch (e) {
       setMsg((e as Error).message);
     }

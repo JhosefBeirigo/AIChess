@@ -1,7 +1,7 @@
 // Estado da aplicação: log de eventos + fold + pacotes carregados.
 import { useEffect, useState } from 'preact/hooks';
 import { MIX, THEMES } from './core/curriculum';
-import { apply, fold, referencedPuzzleIds, type State } from './core/fold';
+import { activeEvents, apply, fold, hadOldProgress, legacyCount, needsReset, PROGRAM_VERSION, referencedPuzzleIds, resetTs, type State } from './core/fold';
 import { nextAuto } from './core/orchestrate';
 import { tzOffsetNow } from './core/rules';
 import type { Packs } from './core/selector';
@@ -9,6 +9,9 @@ import type { AppEvent, EventBody, Manifest, Puzzle } from './core/types';
 import * as db from './data/db';
 import { loadManifest, loadPack } from './data/packs';
 import { getSyncConfig, saveIfStillConnected, syncNow, type SyncResult } from './data/sync';
+
+/** localStorage: aviso único na tela Hoje de que o progresso recomeçou com o método novo. */
+export const RESET_NOTICE_KEY = 'aichess.resetNotice';
 
 class Store {
   events: AppEvent[] = [];
@@ -37,9 +40,9 @@ class Store {
 
   async init() {
     try {
-      const [events, puzzles] = await Promise.all([db.allEvents(), db.allPuzzles()]);
+      await this.resetIfOldProgram();
+      const [events, puzzles] = await Promise.all([this.loadEvents(), db.allPuzzles()]);
       this.events = events;
-      this.lastTs = events.reduce((m, e) => Math.max(m, e.ts), 0);
       puzzles.forEach((p) => this.lookup.set(p.id, p));
       this.state = fold(events);
       this.manifest = await loadManifest();
@@ -50,6 +53,33 @@ class Store {
     this.ready = true;
     this.notify();
     this.sync().catch(() => {});
+  }
+
+  /**
+   * Primeira abertura da versão nova do programa neste aparelho: grava o recomeço. O fold passa a
+   * ignorar o que veio antes (activeEvents) e `loadEvents` apaga esses eventos do aparelho. O guia
+   * do método volta a aparecer, porque o método mudou.
+   */
+  private async resetIfOldProgram() {
+    const [events, me] = await Promise.all([db.allEvents(), db.deviceId()]);
+    if (!needsReset(events, me)) return;
+    await db.clearPuzzles();
+    await db.append({ type: 'programReset', payload: { version: PROGRAM_VERSION } }, resetTs(events, Date.now()));
+    localStorage.removeItem('aichess.onboarded');
+    // quem já usava o app vê na tela Hoje por que o progresso recomeçou
+    if (hadOldProgress(events)) localStorage.setItem(RESET_NOTICE_KEY, '1');
+  }
+
+  /** Lê o log, apaga os eventos do programa antigo (inclusive os que a sincronização trouxe de volta). */
+  private async loadEvents() {
+    const all = await db.allEvents();
+    const active = activeEvents(all);
+    if (active.length < all.length) {
+      const keep = new Set(active.map((e) => e.id));
+      await db.deleteEvents(all.filter((e) => !keep.has(e.id)).map((e) => e.id));
+    }
+    this.lastTs = all.reduce((m, e) => Math.max(m, e.ts), this.lastTs);
+    return active;
   }
 
   /** Sincroniza com o Gist, se configurado. Erros ficam em `syncMsg` (não interrompem o treino). */
@@ -134,10 +164,17 @@ class Store {
     this.prefetch();
   }
 
+  /** Importação manual: eventos novos e quantos do backup são do programa antigo (não valem). */
+  async importBackupDetailed(b: db.Backup): Promise<{ added: number; legacy: number }> {
+    const added = await this.importBackup(b);
+    return { added, legacy: legacyCount(b.events ?? [], this.events) };
+  }
+
   async importBackup(b: db.Backup) {
-    const added = await db.importBackup(b);
-    this.events = await db.allEvents();
-    this.lastTs = this.events.reduce((m, e) => Math.max(m, e.ts), this.lastTs);
+    const before = this.events.length;
+    await db.importBackup(b);
+    this.events = await this.loadEvents();
+    const added = Math.max(0, this.events.length - before);
     (await db.allPuzzles()).forEach((p) => this.lookup.set(p.id, p));
     this.state = fold(this.events);
     await this.runAuto();

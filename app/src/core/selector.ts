@@ -5,6 +5,7 @@ import type { Card, State } from './fold';
 import { cutMsOf, dayQuotaMet, inSimulation, QUOTA, recentAccuracy, weakestTheme, woodpeckerDue } from './fold';
 import { basicBand, dayOf, levelBand } from './rules';
 import type { AttemptPayload, Band, Level, Puzzle, Slot } from './types';
+import { cycleOrder, cyclePlan } from './woodpecker';
 
 export type Packs = Record<string, Puzzle[]>;
 
@@ -18,7 +19,8 @@ export interface SessionCtx {
   warmupMs: number; // tempo gasto no aquecimento de retorno de pausa
   reviewOnly: boolean;
   warmup: boolean;
-  continueExtra: boolean; // usuário aceitou "continuar" após a cota
+  continueExtra: boolean; // usuário aceitou "continuar" após a cota do tema
+  continueCycle?: boolean; // usuário aceitou "continuar o ciclo" após a meta do Woodpecker
   lookup: Map<string, Puzzle>; // puzzles copiados no dispositivo
   rng: () => number;
 }
@@ -199,11 +201,17 @@ function placement(s: State, packs: Packs, ctx: SessionCtx): Next {
   };
 }
 
+/**
+ * Woodpecker (§3.8): folga depois de cada ciclo; meta do dia = o que falta dividido pelos dias
+ * que restam no prazo do ciclo; passar da meta é permitido ("continuar"). O ciclo 1 vai na
+ * ordem do material e pede o cálculo da linha inteira; os seguintes embaralham e não pedem.
+ */
 function woodpecker(s: State, ctx: SessionCtx): Next {
   const w = s.woodpecker!;
-  const last = w.cycles.at(-1);
-  if (last && last.day === today(ctx) && w.current.size === 0) return { kind: 'done', reason: 'woodpeckerRest' };
-  const puzzle = w.puzzles.find((p) => !w.current.has(p.id));
+  const plan = cyclePlan(w, today(ctx));
+  if (plan.restUntil !== null) return { kind: 'done', reason: 'woodpeckerRest' };
+  if (plan.doneToday >= plan.dailyGoal && !ctx.continueCycle) return { kind: 'offerExtra' };
+  const puzzle = cycleOrder(w, plan.cycle).find((p) => !w.current.has(p.id));
   if (!puzzle) return { kind: 'done', reason: 'empty' };
   const theme = puzzle.theme ?? s.progress?.start.theme ?? THEMES[0].key;
   return {
@@ -214,40 +222,62 @@ function woodpecker(s: State, ctx: SessionCtx): Next {
     level: 'W',
     slot: 'woodpecker',
     reuse: w.cycles.length > 0,
-    calcRequired: false,
+    calcRequired: plan.cycle === 1,
     userRating: s.R,
     setId: w.setId,
-    cycle: w.cycles.length + 1,
+    cycle: plan.cycle,
   };
 }
 
-export const WOODPECKER_SIZE = 80;
+const woodpeckerUsable = (s: State, p: Puzzle) =>
+  p.prof.includes('G') && !s.seen.has(p.id) && !s.blocked.has(p.id) && !s.excluded.has(p.id);
 
-/** Escolhe 80 inéditos dos temas do bloco, priorizando pendentes (§3.8). */
-export function buildWoodpecker(s: State, block: number, packs: Packs, rng: () => number): Puzzle[] | { needPack: string } {
+/**
+ * Faixa do conjunto: a W (R−300..R−100, acerto esperado de 85% a 64%), alargada só para o lado
+ * mais fácil, até R−400 (≈ 91%) [Projeto]. Nunca sobe: com poucos inéditos na faixa (ratings
+ * baixos), o conjunto fica menor, e abaixo de WP_SKIP_BELOW a montagem oferece pular o bloco.
+ */
+export const WP_EXTRA_LOW = 100;
+/** Com menos inéditos que isso na faixa, o método não faz sentido: a montagem oferece pular [Projeto]. */
+export const WP_SKIP_BELOW = 20;
+type Tier = { down: number };
+const IN_BAND: Tier[] = [{ down: 0 }, { down: 50 }, { down: WP_EXTRA_LOW }];
+const inTier = (p: Puzzle, band: { lo: number; hi: number }, t: Tier) => p.rating >= band.lo - t.down && p.rating <= band.hi;
+
+/** Inéditos (ids únicos) dos temas do bloco na faixa do Woodpecker: o tamanho máximo do conjunto. */
+export function woodpeckerAvailable(s: State, block: number, packs: Packs): number {
+  const band = levelBand('W', s.R, s.R, { lo: 0, hi: 0 });
+  const ids = new Set<string>();
+  for (const t of THEMES.filter((t) => t.block === block))
+    for (const p of packs[t.key] ?? []) if (woodpeckerUsable(s, p) && inTier(p, band, IN_BAND.at(-1)!)) ids.add(p.id);
+  return ids.size;
+}
+
+/**
+ * Monta o conjunto: até `size` inéditos dos temas do bloco, só na faixa do Woodpecker (ver acima),
+ * com peso dobrado para temas pendentes. Fica na ordem do material: tema a tema, na ordem do
+ * currículo, do mais fácil ao mais difícil. Com poucos inéditos, devolve menos que `size`.
+ */
+export function buildWoodpecker(s: State, block: number, packs: Packs, rng: () => number, size: number): Puzzle[] | { needPack: string } {
   const themes = THEMES.filter((t) => t.block === block);
   for (const t of themes) if (!packs[t.key]) return { needPack: t.key };
   const band = levelBand('W', s.R, s.R, { lo: 0, hi: 0 });
   const weight = (k: string) => (s.done[k]?.pending ? 2 : 1);
   const total = themes.reduce((n, t) => n + weight(t.key), 0);
-  // cotas por maior resto: somam exatamente 80
-  const raw = themes.map((t) => (WOODPECKER_SIZE * weight(t.key)) / total);
+  // cotas por maior resto: somam exatamente `size`
+  const raw = themes.map((t) => (size * weight(t.key)) / total);
   const quota = raw.map(Math.floor);
   const order = raw.map((r, i) => [r - Math.floor(r), i]).sort((a, b) => b[0] - a[0]);
-  const extra = WOODPECKER_SIZE - quota.reduce((a, b) => a + b, 0);
+  const extra = size - quota.reduce((a, b) => a + b, 0);
   for (let k = 0; k < extra; k++) quota[order[k][1]]++;
 
   const used = new Set<string>();
   const out: Puzzle[] = [];
-  const take = (t: (typeof themes)[number], n: number) => {
+  const take = (t: (typeof themes)[number], n: number, tiers: Tier[]) => {
     let got = 0;
-    for (const width of [0, 100, 200, 300, 600]) {
+    for (const tier of tiers) {
       if (got >= n) break;
-      const pool = packs[t.key].filter(
-        (p) =>
-          p.prof.includes('G') && !s.seen.has(p.id) && !s.blocked.has(p.id) && !s.excluded.has(p.id) &&
-          !used.has(p.id) && p.rating >= band.lo - width && p.rating <= band.hi + width,
-      );
+      const pool = packs[t.key].filter((p) => woodpeckerUsable(s, p) && !used.has(p.id) && inTier(p, band, tier));
       for (const p of shuffle(pool, rng).slice(0, n - got)) {
         out.push({ ...p, theme: t.key });
         used.add(p.id);
@@ -256,10 +286,11 @@ export function buildWoodpecker(s: State, block: number, packs: Packs, rng: () =
     }
     return got;
   };
-  // temas com poucos inéditos: o que faltar é completado pelos outros temas do bloco
-  let missing = themes.reduce((m, t, i) => m + quota[i] - take(t, quota[i]), 0);
-  for (const t of themes) if (missing > 0) missing -= take(t, missing);
-  return shuffle(out, rng);
+  // na faixa: cotas por tema; o que faltar num tema é completado pelos outros temas do bloco
+  let missing = themes.reduce((m, t, i) => m + quota[i] - take(t, quota[i], IN_BAND), 0);
+  for (const t of themes) if (missing > 0) missing -= take(t, missing, IN_BAND);
+  const index = (p: Puzzle) => themes.findIndex((t) => t.key === p.theme);
+  return out.sort((a, b) => index(a) - index(b) || a.rating - b.rating);
 }
 
 function shuffle<T>(a: T[], rng: () => number): T[] {

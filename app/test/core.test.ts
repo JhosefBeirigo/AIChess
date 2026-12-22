@@ -162,22 +162,6 @@ describe('regressões da revisão', () => {
     expect(new Set(errs).size).toBe(errs.length);
   });
 
-  it('Woodpecker tem exatamente 80 puzzles e no máximo 8 ciclos', () => {
-    const sim = new Sim();
-    sim.push({ type: 'settingSet', payload: { key: 'rating', value: 1500 } });
-    sim.auto();
-    // acerta tudo nos temas; no Woodpecker acerta só 50% (nunca atinge o critério)
-    const solve = (pick: { level: string }, i: number) => ({ success: pick.level !== 'W' || i % 2 === 0, timeMs: 3000 });
-    for (let d = 0; d < 40 && !sim.s.woodpecker; d++) sim.day(solve, true);
-    expect(sim.s.woodpecker?.puzzles).toHaveLength(80);
-    expect(new Set(sim.s.woodpecker!.puzzles.map((p) => p.id)).size).toBe(80);
-    for (let d = 0; d < 12 && sim.s.woodpecker; d++) sim.day(solve);
-    expect(sim.s.woodpecker).toBeNull();
-    expect(sim.s.blocksDone.has(1)).toBe(true);
-    const cycles = sim.events.filter((e) => e.type === 'woodpeckerCycleDone');
-    expect(cycles).toHaveLength(8);
-  });
-
   it('proposta de corte segura o início do tema 3 até a resposta', () => {
     const sim = new Sim();
     sim.push({ type: 'settingSet', payload: { key: 'rating', value: 1500 } });

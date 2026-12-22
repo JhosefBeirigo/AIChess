@@ -1,6 +1,6 @@
 # Assistente de Puzzles (sem nome): currículo, especificação e arquitetura
 
-Versão 9 · 2026-12-10 · Status: desenho, sem código.
+Versão 10 · 2026-12-22 · Status: implementado (app/). A versão 10 reestruturou o Woodpecker segundo o método completo de Smith e Tikkanen (§3.8) e recomeçou o progresso de todos os aparelhos (§4.4, `programReset`).
 
 Fonte canônica: **Lichess** (nomes e chaves de tema, base de puzzles CC0). O estudo do usuário é a base metodológica. Marcações: **[Divergência]** = difere do estudo; **[Projeto]** = decisão própria, sem fonte externa.
 
@@ -21,6 +21,22 @@ Fonte canônica: **Lichess** (nomes e chaves de tema, base de puzzles CC0). O es
 | Chaves e nomes | `translation/source/puzzleTheme.xml` (EN) e `translation/dest/puzzleTheme/pt-BR.xml` | GitHub lichess-org/lila |
 
 Limitação: o download da base foi bloqueado pela rede deste ambiente. As contagens por tema vêm da página oficial de temas. Limiares e metas de pacote são **propostas**, calibradas pelo build com o critério de aceitação de 4.3.
+
+---
+
+## Visão do método: o que o programa faz e por quê
+
+O programa tem três etapas. Cada uma resolve um problema diferente, e a ordem importa.
+
+| Etapa | O que fazemos | Por quê |
+|---|---|---|
+| **1. Entender** (tema a tema, §2–§3.7) | 20 temas na ordem do Steps; cada um com Imersão, Aprofundamento e Consolidação, apresentação com teoria e exemplos, métrica de avanço e revisão Leitner dos erros. | Só dá para automatizar um padrão depois de entendê-lo. Um motivo de cada vez deixa a atenção nele. |
+| **2. Automatizar** (Woodpecker, ao fim dos Blocos 1 a 4, §3.8) | Um conjunto fixo com os temas do bloco, resolvido em até 7 ciclos com prazo decrescente (28, 14, 7, 4, 3, 2 e 1 dia) e folga entre eles. | Entender não basta para a partida: lá o padrão precisa saltar aos olhos sem cálculo longo. A repetição compressiva de um conjunto fixo leva à sobreaprendizagem e ao reconhecimento quase instantâneo. |
+| **3. Aplicar** (Simulação, §2.6) | Treino misto, sem mostrar o tema, com peso nos temas mais fracos. | Na partida ninguém avisa qual tática existe. |
+
+**Duas repetições com funções opostas.** O Leitner (§3.5) *aumenta* os intervalos (1, 3, 7, 21 dias) para que os erros não sejam esquecidos: é retenção. O Woodpecker *comprime* os intervalos para que o acerto fique automático: é velocidade de reconhecimento. Um não substitui o outro; os erros do Woodpecker não vão para o Leitner, porque o conjunto já volta no ciclo seguinte.
+
+**Explicar sempre.** O app mostra, na tela Hoje e na aba Woodpecker, a etapa atual, o que fazer e por quê (fase do tema, ciclo e foco do Woodpecker, folga, Simulação). O guia do método (primeira abertura e Config → Como funciona) explica o plano inteiro.
 
 ---
 
@@ -86,9 +102,9 @@ Fora do currículo: `sacrifice`, `exposedKing`, `kingsideAttack`, `queensideAtta
 
 ### 2.3 Duração
 - Temas: 2×3 + 5×7 + 13×5 = **106 dias de fase nominais**. Mínimo com avanço antecipado: 2×2 + 14×3 + 4×5 = 66 (os 4 temas raros não têm avanço antecipado, ver 4.3).
-- Woodpecker após os Blocos 1 a 4: 4–6 dias cada, ou seja, 16–24 dias.
-- Total nominal ≈ 126 dias de fase (≈ 21 semanas a 6 por semana, ≈ 5 meses). Mínimo ≈ 82.
-- **Duração esperada com a escada (3.2):** supondo +1 dia de extensão em metade dos temas e 1 repetição de ciclo em 3 temas, ≈ 126 + 10 + 18 ≈ **154 dias (≈ 6 meses)**. O app mostra a projeção real a partir do histórico.
+- **Duração esperada dos temas com a escada (3.2):** supondo +1 dia de extensão em metade dos temas e 1 repetição de ciclo em 3 temas, ≈ 106 + 10 + 18 ≈ 134 dias de fase (≈ 5 meses a 6 por semana).
+- Woodpecker após os Blocos 1 a 4 (§3.8): prazos somados de 59 dias + 6 dias de folga ≈ **65 dias por bloco** se os prazos forem cumpridos, ≈ 260 dias para os quatro (atrasar estende o ciclo). Termina antes quem passa da meta diária ou resolve o conjunto num único dia.
+- **Total ≈ 11 a 13 meses.** Medido no teste com os pacotes reais (`curriculum.test.ts`, treinando todo dia com acerto pelo Elo e conjuntos de 300): 338 a 374 dias até a Simulação, para R entre 800 e 2.200, com acerto no ciclo 1 de 64% a 81% em todos os blocos.
 - Depois: **Fase de Simulação** (`mix`), por tempo indefinido.
 
 ### 2.4 Faixas de dificuldade (por tema)
@@ -207,20 +223,49 @@ Depois: solução passo a passo, card de pré-condições, link "analisar no Lic
 O build anota em cada puzzle `v = [peça, setor, subtipo]`. **Lance-chave** = 1º lance do jogador. Peça: `P N B R Q K`. Setor pela coluna de destino: `q` a–c, `c` d–e, `k` f–h. Subtipo: `abs`/`rel` em `pin`; `chk` em ataque descoberto com xeque; `dbl`/`disc` no tema 10; nos temas de mate, o padrão (`backRank`, `smothered`, `anastasia`, `arabian`, `hook`, `other`…); vazio nos demais. [Projeto] "Variações geométricas" foi interpretado como cobertura por peça, setor e subtipo; espelhamento ou troca de cores não são gerados, porque os puzzles reais já variam nisso. A tela de progresso mostra a cobertura por peça e setor.
 
 ### 3.8 Woodpecker (por bloco)
-- Conjunto fixo de **80 puzzles inéditos** dos temas do bloco (prioridade para temas pendentes), na faixa Woodpecker, perfil G. Congelado no dispositivo, com cópia completa. Os puzzles ficam marcados como vistos; o ciclo 1 atualiza R e R_t, mas nenhuma tentativa Woodpecker entra na métrica de avanço.
-- Ciclo 1 sem limite (≈ 1,5–2 h). Um ciclo pode atravessar sessões e dias, com o tempo somado; o teto da sessão continua valendo. No máximo 1 ciclo concluído por dia de calendário. Meta de cada ciclo seguinte: ≤ 50% do tempo do anterior.
-- Tempo do ciclo = soma dos tempos de todos os puzzles; um puzzle errado soma o tempo gasto até o erro mais 30 s de penalidade [Projeto], para que chutar não reduza o tempo.
-- Encerra quando o conjunto for resolvido numa única sessão com ≥ 90% de acerto, ou quando o ganho entre ciclos ficar abaixo de 10% **com acerto ≥ 85% no último ciclo** [Projeto]. Duração típica: 4–6 dias. Na prática, a saída normal será o platô (< 10%): resolver 80 puzzles numa sessão de 45 min exige ≤ 34 s por puzzle.
-- [Divergência] O método original usa conjuntos de centenas de puzzles. Aqui o conjunto foi reduzido para caber em sessões de 45–90 min.
+
+**Definição.** Método de Axel Smith e Hans Tikkanen para construir reconhecimento subconsciente de padrões. Diferente da repetição espaçada clássica, que aumenta os intervalos, ele os **comprime**: os mesmos problemas, em ciclos cada vez mais curtos, até a sobreaprendizagem. Pilares: conjunto fixo; cada ciclo em metade do tempo do anterior; velocidade com precisão; pausas entre ciclos.
+
+**Quando.** Ao fim de cada Bloco 1 a 4, antes do próximo bloco (o currículo espera). O Bloco 0 (padrões de 1 lance) não tem Woodpecker próprio.
+
+**Montagem guiada** (tela de apresentação do Woodpecker, não é automática):
+- O usuário escolhe as **horas por semana** (2, 3, 5, 7 ou 10). O app estima os **segundos por puzzle no ciclo 1** pela mediana das primeiras tentativas do Aprofundamento nos temas do bloco (também com cálculo; ≥ 10 tentativas), senão 90 s, limitada a 30–300 s. Os níveis I e D são um pouco mais difíceis que a faixa W, então a estimativa é conservadora.
+- **Tamanho sugerido** = horas × 4 semanas ÷ segundos por puzzle, limitado a [100, 1.000], ao número de inéditos (ids únicos) na faixa do conteúdo abaixo e, nos ciclos 2 a 6, a **1,5 × a média diária das horas escolhidas** (horas × 60 ÷ 7), com o modelo de tempo abaixo [Projeto: os ciclos curtos pedem mais por dia]. Com 90 s por puzzle: 2 h → 300, 3 h → 450, 5 h → 750, 7 h e 10 h → 1.000. O usuário ajusta de 25 em 25. Referência da fonte: 250–300 para quem trabalha; 500–1.000 para quem tem mais tempo. Se algum ciclo antes do 7º passar do teto da sessão, a tela avisa que esses dias pedem mais de uma sessão. Inéditos na faixa, nos pacotes atuais e sem nada visto (blocos 1/2/3/4): R 800 → 1.260/132/148/262; R 1.200 → 3.641/1.201/1.705/1.250; R 1.500 → 4.694/2.008/3.395/3.069; R 2.800 → 1.523/485/1.015/1.838. Só ratings abaixo de ≈ 1.000 ficam com conjuntos menores que 250.
+- **Modelo de tempo** [Projeto]: tempo por puzzle no ciclo *k* = max(s₁ ÷ 2^(k−1), 10 s). Enquanto o tempo cai pela metade junto com o prazo, os minutos por dia ficam constantes; o piso de 10 s (ler a posição e mover) faz a carga subir nos ciclos finais. O ciclo 7 (tudo num dia) é o dia de esforço e não entra no limite. A tela mostra, por ciclo: prazo, puzzles por dia, minutos por dia estimados e foco.
+- **Conteúdo:** inéditos dos temas do bloco, perfil G, faixa Woodpecker (R−300 a R−100, acerto esperado de 85% a 64%, que é a faixa ideal de 65–85% do ciclo 1 na fonte), alargando **só para baixo** (−50, −100, até R−400, ≈ 91%) se faltar [Projeto]. **Nunca sobe acima de R−100**: com poucos inéditos na faixa (ratings abaixo de ≈ 1.000), o conjunto fica menor, na dificuldade certa, e a tela avisa. Com menos de **20** na faixa (ratings perto de 400–600 em alguns blocos), o método não faz sentido e a montagem oferece **pular o Woodpecker do bloco** (evento `woodpeckerSkipped`; o bloco conta como concluído e o currículo segue), mantendo "montar mesmo assim" se houver algum [Projeto: escolha do usuário, conjunto menor em vez de mais difícil]. Cotas por tema iguais, com peso dobrado para temas pendentes (maior resto). Congelado no evento com os dados completos.
+- **Ordem do material:** tema a tema na ordem do currículo e, dentro do tema, do rating menor ao maior (como capítulos de um livro).
+
+**Ciclos** (cronograma clássico com ciclo 1 de 4 semanas):
+
+| Ciclo | Prazo | Foco | No app |
+|---|---|---|---|
+| 1 | 28 dias | Aprendizagem e cálculo | Ordem do material; tema visível; modo "calcule antes de mover" obrigatório |
+| 2 | 14 dias | Recordação ativa | Embaralhado; tema escondido; sem modo cálculo (comprometa-se com o lance) |
+| 3 | 7 dias | Reconhecimento | idem |
+| 4 | 4 dias | Velocidade | idem |
+| 5 | 3 dias | Automaticidade | idem |
+| 6 | 2 dias | Resistência mental | idem |
+| 7 | 1 dia | Maestria | idem |
+
+- **Embaralhamento** determinístico por conjunto e ciclo (semente = `setId:ciclo`): a ordem é a mesma em todos os aparelhos e depois de recarregar. Esconder o tema do ciclo 2 em diante evita que a pista substitua o reconhecimento [Projeto].
+- **Meta do dia** = o que falta do ciclo no início do dia ÷ dias que restam no prazo (contados do dia da 1ª tentativa do ciclo). No prazo, a meta não passa do dobro do ritmo (tamanho ÷ prazo); passado o prazo, volta ao ritmo, em vez de pedir tudo num dia [Projeto]. Cumprida a meta, o app oferece continuar (adiantar é permitido, sem limite) ou encerrar. Revisões Leitner vencidas continuam vindo antes, até 30% do teto.
+- **Folga:** depois de concluir um ciclo, o dia seguinte é de folga (sem Woodpecker; só revisões vencidas). O próximo ciclo começa no 2º dia de calendário após o término.
+- **Tempo do ciclo** = soma dos tempos; um erro soma o tempo até o erro mais **30 s** [Projeto], para que chutar não encurte o ciclo. **Meta de tempo** de cada ciclo: ≤ 50% do anterior (mostrada, não bloqueia).
+- **Aviso do ciclo 1:** depois de 30 tentativas, o app projeta o acerto do ciclo inteiro: acerto até agora + (acerto esperado pelo Elo no conjunto todo − acerto esperado no que já foi feito). A correção é necessária porque cada tema começa pelos puzzles mais fáceis. Projeção abaixo de 65% → "difícil"; acima de 85% → "fácil", em ambos os casos só além de uma margem de 1,5 erro-padrão (√(p(1−p)/n)) [Projeto: com 30 tentativas o acaso explica ±8 pontos, e sem margem 1 em cada 4 usuários calibrados veria um aviso falso]. É só aviso (siga até o fim); o próximo bloco é montado com o R atualizado. No registro, o ciclo 1 que fechar fora da faixa fica marcado.
+- **Fim:** o conjunto inteiro resolvido num **único dia de calendário**, do ciclo 2 em diante, com acerto ≥ 85% [Projeto: a fonte não fixa acerto; sem ele, chutar rápido encerraria o método]; ou o **7º ciclo** concluído. O bloco fica concluído e o currículo segue.
+- **Rating e métrica:** o ciclo 1 atualiza R e R_t (primeiras tentativas em inéditos); nenhuma tentativa Woodpecker entra na métrica de avanço; erros não vão para o Leitner.
+- **Registro** (aba Woodpecker), como a planilha de controle da fonte: por ciclo, início, término, dias usados/prazo, tempo total (de relógio, com os 30 s por erro à parte), tempo médio por puzzle, acertos (%), erros e **esquecidos** (acertados no ciclo anterior e errados neste); o ciclo em andamento aparece parcial. Os conjuntos concluídos ficam no histórico da aba.
 
 ### 3.9 Telas
-1. **Hoje:** tema, fase, dia X/N, cota, revisões pendentes.
+1. **Hoje:** tema, fase, dia X/N, cota, revisões pendentes (no Woodpecker: ciclo, meta de hoje e folga).
 2. **Treino:** tabuleiro, cronômetro, modo cálculo, lembrete CCA.
 3. **Pós-erro:** diagnóstico, solução, pré-condições.
 4. **Card de tema:** pré-condições, variações, 3 exemplos-modelo.
 5. **Progresso:** por tema (métrica, R_t, cobertura, pendente), erros por categoria, evolução de R.
-6. **Woodpecker:** conjunto, ciclo, tempo × meta.
+6. **Woodpecker:** montagem guiada (horas por semana → tamanho, cronograma com puzzles e minutos por dia); em andamento: ciclo e foco, meta de hoje, dia do prazo, tempo × meta, aviso de acerto do ciclo 1, "o que / por quê", registro por ciclo e cronograma; histórico dos conjuntos concluídos.
 7. **Configurações:** R, teto de sessão, exportar/importar.
+
+**Hoje** e **Woodpecker** mostram sempre "O que estamos fazendo" e "Por quê" da etapa atual.
 
 Fora de escopo na v1: engine, análise das próprias partidas, contas, multiusuário.
 
@@ -304,12 +349,15 @@ Todo estado do usuário é um **evento imutável** no store `events`: `{id: UUID
 | `errorTagged` | attemptId, category |
 | `settingSet` | key, value (inclui R manual e teto de sessão) |
 | `placementDone` | R |
-| `woodpeckerCreated` | setId, block, puzzles **com dados completos** |
-| `woodpeckerCycleDone` | setId, cycle, totalMs, acertos |
+| `woodpeckerCreated` | setId, block, puzzles **com dados completos** (na ordem do ciclo 1), hoursPerWeek, secPerPuzzle |
+| `woodpeckerCycleDone` | setId, cycle, totalMs (com penalidades), rawMs (de relógio), correct, missed (ids errados, para os esquecidos), startDay, endDay, tzOffset |
+| `woodpeckerSkipped` | block, available. Bloco com menos de 20 inéditos na faixa do Woodpecker: o usuário pulou o conjunto; o bloco conta como concluído |
+| `programReset` | version. Gravado por cada aparelho na 1ª abertura de uma versão nova do programa (hoje, 2) |
 | `puzzleExcluded` | puzzleId, motivo |
 | `themeStarted` | theme, R_t0, faixa Básica congelada (após clamp), meta (90% ou ajustada), corte de tempo, ids reservados para o reteste (todos os temas, com dados copiados no store `puzzles`) |
 | `phaseDecision` | theme, decisão (avançar de fase, estender, repetir ciclo, marcar pendente, avançar de tema) |
 
+- **Recomeço do programa** (`programReset`): valem só os eventos de cada aparelho a partir do seu próprio `programReset` da versão atual. Eventos anteriores, ou de aparelhos que ainda não abriram a versão nova, são do programa antigo: o fold os ignora e o app os apaga do aparelho, inclusive quando voltam pela sincronização (o Gist é regravado sem eles na sincronização seguinte). Um aparelho com a versão antiga recusa o backup que contém `programReset` (tipo desconhecido), então não consegue sobrescrever o Gist até atualizar. Quem já tinha progresso vê uma vez, na tela Hoje, o aviso de que o método mudou e o progresso recomeçou (configurações inclusive). Importar um backup da versão anterior não restaura nada, e a mensagem diz isso em vez de "nada novo".
 - O estado atual (tema, fase, dia, R, R_t, Leitner, métricas) é o **fold** dos eventos ordenados por `(ts, id)`, guardado em cache no store `derived` e sempre recalculável.
 - **Fatos fixos:** `themeStarted` e `phaseDecision` são decisões tomadas; o fold as aplica como estão e nunca as reavalia. Assim, juntar logs depois não muda R_t0, a faixa nem fases já decididas. Só o que ainda está aberto (dia de fase atual, métrica corrente, Leitner) é recalculado.
 - **Uso paralelo nos dois aparelhos** (offline, antes de sincronizar): é permitido. Na união, um puzzle tentado nos dois conta como inédito só na tentativa de menor `(ts, id)`; a outra vira `reuse` e sai da métrica. Se os dois aparelhos tiverem decisões conflitantes para o mesmo tema (ex.: um avançou, o outro estendeu), vale a de menor `ts` e a outra fica registrada como ignorada. [Crítica] O jeito simples de evitar isso é sincronizar (exportar/importar) ao trocar de aparelho, e o app lembra disso ao abrir.
@@ -333,11 +381,11 @@ Todo estado do usuário é um **evento imutável** no store `events`: `{id: UUID
 ---
 
 ## 5. Próximos passos
-1. Você revisa este documento.
+1. Acompanhar os primeiros Woodpeckers reais: acerto do ciclo 1 contra a faixa de 65–85%, tempo por dia contra o cronograma e quantos terminam antes do 7º ciclo; recalibrar o piso de 10 s e a folga de 1,5× se preciso.
 2. Rodar o workflow e recalibrar os limiares pelo critério de 4.3.
-3. Protótipo vertical do tema `fork` (Imersão, diagnóstico, progresso, export).
 
 ## Fontes
+- Método Woodpecker: Axel Smith e Hans Tikkanen, *The Woodpecker Method* (Quality Chess, 2018): conjunto fixo, ciclos com prazo decrescente, faixa de acerto do ciclo 1 e registro por ciclo (§3.8)
 - Base e formato: https://database.lichess.org/
 - Temas e contagens: https://lichess.org/training/themes
 - Chaves, PT-BR e regras de lance: https://github.com/lichess-org/lila (translation/source/puzzleTheme.xml; translation/dest/puzzleTheme/pt-BR.xml; ui/puzzle/src/moveTest.ts)

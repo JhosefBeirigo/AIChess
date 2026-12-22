@@ -371,20 +371,98 @@ export const INTROS: Record<string, ThemeIntro> = {
   },
 };
 
+/** "O que estamos fazendo" e "por quê" de cada etapa (tela Hoje, aba Woodpecker). */
+export interface Now {
+  what: string;
+  why: string;
+}
+
+export const PHASE_NOW: Record<'immersion' | 'deepening' | 'consolidation', Now> = {
+  immersion: {
+    what: 'Muitos puzzles fáceis do tema, com cronômetro.',
+    why: 'Fluência: ver o padrão rápido antes de complicar. Com puzzles fáceis, a atenção fica no reconhecimento, não no cálculo.',
+  },
+  deepening: {
+    what: 'Puzzles mais difíceis do tema, sem meta de tempo, calculando a linha inteira antes de mover.',
+    why: 'Na partida o padrão vem escondido e cercado de defesas. Aqui você treina a verificação: achar o lance e conferir as respostas do adversário.',
+  },
+  consolidation: {
+    what: 'Reteste do nível fácil, os seus erros do tema e um pouco do tema em que você está pior.',
+    why: 'Confirmar que a fluência ficou depois de alguns dias e fechar buracos antes de seguir para o próximo tema.',
+  },
+};
+
+export const SETUP_NOW: Now = {
+  what: 'Montar o conjunto Woodpecker do bloco: você diz quanto tempo tem por semana e o app sugere o tamanho.',
+  why: 'Você entendeu os temas um a um. Agora eles precisam virar reflexo, e isso só vem repetindo os mesmos problemas em ciclos cada vez mais curtos.',
+};
+
+export const REST_NOW: Now = {
+  what: 'Folga do Woodpecker entre dois ciclos. Só as revisões vencidas, se houver.',
+  why: 'O intervalo consolida o que foi treinado (o sono fixa a memória) e, na volta, mostra o que realmente ficou.',
+};
+
+export const SIMULATION_NOW: Now = {
+  what: 'Treino misto dos temas estudados, sem mostrar o tema.',
+  why: 'Na partida ninguém avisa qual tática existe. Aqui você aplica o que automatizou sem a pista do tema.',
+};
+
+/** Os 7 ciclos do Woodpecker: foco, o que fazer e por quê (prazos em core/woodpecker.ts). */
+export const CYCLES: (Now & { name: string })[] = [
+  {
+    name: 'Aprendizagem e cálculo',
+    what: 'Resolva com calma, calculando a linha inteira antes de mover (o modo "Calculei a linha" fica ligado). Os puzzles vêm na ordem do material, tema a tema.',
+    why: 'É aqui que cada solução entra na memória. Calcular tudo garante que você grave a solução certa: um padrão aprendido errado seria automatizado errado.',
+  },
+  {
+    name: 'Recordação ativa',
+    what: 'Os mesmos puzzles, agora embaralhados, na metade do prazo. Uns vão parecer familiares, outros novos.',
+    why: 'Tentar lembrar antes de calcular é o que fortalece a memória. Embaralhar impede que você lembre pela sequência em vez de pela posição.',
+  },
+  {
+    name: 'Reconhecimento',
+    what: 'Uma semana para o conjunto inteiro. Os padrões começam a aparecer mais rápido.',
+    why: 'Com o prazo encurtando, você passa a reconhecer antes de calcular: é a passagem de "pensar" para "ver".',
+  },
+  {
+    name: 'Velocidade',
+    what: 'Quatro dias. A resposta tende a surgir antes de você terminar de olhar a posição.',
+    why: 'A velocidade é o sinal de que o padrão saiu do cálculo consciente e foi para o reconhecimento.',
+  },
+  {
+    name: 'Automaticidade',
+    what: 'Três dias. A solução fica quase imediata.',
+    why: 'Sobreaprendizagem: repetir além do ponto em que você "já sabe" deixa o reconhecimento estável mesmo sob pressão e cansaço.',
+  },
+  {
+    name: 'Resistência mental',
+    what: 'Dois dias, com muitos puzzles por dia. Mantenha a precisão.',
+    why: 'Acertar com volume e pressa simula o fim de uma partida longa, quando o cansaço derruba o cálculo.',
+  },
+  {
+    name: 'Maestria',
+    what: 'O conjunto inteiro em um dia, ou o mais perto disso.',
+    why: 'Resolver tudo de uma vez mostra que o reconhecimento ficou instantâneo. É a meta que encerra o método.',
+  },
+];
+
+/** Montagem do conjunto Woodpecker ao fim de um bloco (antes dos controles de tamanho). */
 export const WOODPECKER_INTRO = {
-  title: 'Woodpecker: repetir para automatizar',
+  title: 'Woodpecker: de "entendi" para "vejo na hora"',
   body: [
-    'Você terminou um bloco. Agora vem o método Woodpecker: um conjunto fixo de 80 puzzles dos temas do bloco, resolvido várias vezes, cada ciclo mais rápido.',
-    'A ideia é transformar o reconhecimento em reflexo: na primeira volta você calcula; nas seguintes, você reconhece.',
-    'Meta de cada ciclo: no máximo metade do tempo do anterior. Errar soma 30 s de penalidade, então chutar não ajuda.',
-    'Termina quando você resolve tudo numa sessão com 90% de acerto, ou quando o tempo para de melhorar (menos de 10%) com pelo menos 85% de acerto. Normalmente leva de 4 a 6 dias, um ciclo por dia.',
+    'Você terminou os temas do bloco. Até aqui, o objetivo era entender cada padrão. Agora o objetivo é automatizar: fazer a solução saltar aos olhos sem cálculo longo, que é o que decide partidas.',
+    'O que é: um conjunto fixo de puzzles dos temas do bloco, resolvido em até 7 ciclos. O prazo de cada ciclo é cada vez menor (28, 14, 7, 4, 3, 2 e 1 dia), e cada volta deve levar metade do tempo da anterior. Depois de cada ciclo há pelo menos um dia de folga.',
+    'Por que funciona: a revisão espaçada comum (como a das suas revisões de erros) aumenta os intervalos para você não esquecer. O Woodpecker faz o contrário: comprime os intervalos e repete os mesmos problemas até a sobreaprendizagem, quando o reconhecimento fica quase instantâneo.',
+    'Como: no ciclo 1, calma e cálculo da linha inteira, na ordem do material. Do ciclo 2 em diante a ordem é embaralhada, o nome do tema some e você se compromete com um lance, mesmo sem certeza, como numa partida. Errar soma 30 s ao tempo do ciclo, então chutar não ajuda.',
+    'Fim: quando você resolve o conjunto inteiro num único dia (com pelo menos 85% de acerto), ou depois do 7º ciclo. Depois disso, o currículo segue para o próximo bloco (depois do Bloco 4, para a Simulação).',
   ],
 };
 
 export const SIMULATION_INTRO = {
   title: 'Fase de Simulação',
   body: [
-    'Você completou o currículo. A partir de agora o treino é misto, como numa partida: o tema não é mostrado.',
+    'Você completou o currículo e os quatro Woodpeckers. A partir de agora o treino é misto, como numa partida: o tema não é mostrado.',
+    'Por quê: na partida ninguém avisa qual tática existe. Esta fase testa se o reconhecimento automatizado funciona sem a pista do tema.',
     '80% dos puzzles vêm dos temas estudados, com mais peso nos que você erra mais e nos que ficaram pendentes; 20% vêm de qualquer tema.',
     'A dificuldade fica entre o nível intermediário e o difícil para o seu rating. Continue usando Xeques · Capturas · Ameaças em todo puzzle.',
   ],
@@ -395,50 +473,93 @@ export const METHOD_PAGES: { title: string; body: string[] }[] = [
   {
     title: 'Bem-vindo ao AIChess',
     body: [
-      'O AIChess é um treino de táticas organizado como um curso: 20 temas em uma ordem pensada, com teoria, prática e revisão.',
+      'O AIChess é um treino de táticas organizado como um curso: 20 temas em uma ordem pensada, os blocos 1 a 4 fechados cada um por um Woodpecker (o mesmo conjunto resolvido em até 7 ciclos), e no fim um treino misto.',
       'Os puzzles vêm da base pública do Lichess (mais de 6 milhões), escolhidos por qualidade e popularidade.',
-      'O objetivo não é resolver puzzles ao acaso, e sim reconhecer padrões rápido e calcular com segurança nas suas partidas.',
+      'O objetivo não é resolver puzzles ao acaso. É reconhecer padrões na hora e calcular com segurança nas suas partidas. As próximas páginas explicam o que o app faz em cada etapa e por quê.',
+    ],
+  },
+  {
+    title: 'O plano: entender, automatizar, aplicar',
+    body: [
+      '1. Entender, tema por tema. Você estuda cada padrão isolado, com teoria, exemplos e prática. Por quê: só dá para automatizar um padrão depois de entendê-lo.',
+      '2. Automatizar, com o Woodpecker ao fim de cada bloco. Um conjunto fixo com os temas do bloco, resolvido em até 7 ciclos, cada um mais rápido. Por quê: entender não basta. Na partida, o padrão precisa saltar aos olhos sem cálculo longo.',
+      '3. Aplicar, na Simulação. Treino misto sem dizer o tema. Por quê: na partida ninguém avisa qual tática existe.',
+      'A tela Hoje sempre mostra em que etapa você está, o que fazer e por quê.',
     ],
   },
   {
     title: 'Por que um tema por vez',
     body: [
       'A ordem segue o método Steps (Brunia e van Wijgerden), usado na formação de jogadores nos Países Baixos, desempatada pelos planos de estudo do chess.com.',
-      'Treinadores (como no guia de GM da ChessMood) recomendam estudar um motivo por vez, depois os padrões de mate, depois o treino misto.',
+      'Treinadores (como no guia de GM da ChessMood) recomendam estudar um motivo por vez, depois os padrões de mate, depois o treino misto. Um padrão de cada vez deixa a atenção nele, sem a confusão de vários ao mesmo tempo.',
       'Você começa pela segurança (peças penduradas e mate em 1), passa pelos motivos básicos (garfo, cravada…), pela preparação (desvio, atração…) e termina na profundidade (lance silencioso, zugzwang).',
     ],
   },
   {
     title: 'As três fases de cada tema',
     body: [
-      'Imersão: muitos puzzles fáceis do tema, com cronômetro. Aqui o objetivo é fluência: ver o padrão rápido.',
-      'Aprofundamento: puzzles mais difíceis, sem pressa. Você calcula a linha inteira antes de mover ("Calculei a linha").',
-      'Consolidação: um reteste do nível fácil, os erros do tema e um pouco do tema em que você está pior.',
+      'Imersão: muitos puzzles fáceis do tema, com cronômetro. Por quê: fluência. Com puzzles fáceis, você aprende a ver o padrão rápido.',
+      'Aprofundamento: puzzles mais difíceis, sem pressa, calculando a linha inteira antes de mover ("Calculei a linha"). Por quê: na partida o padrão vem escondido e cercado de defesas.',
+      'Consolidação: um reteste do nível fácil, os seus erros do tema e um pouco do tema em que você está pior. Por quê: confirmar que ficou e fechar buracos antes de seguir.',
       'Cada tema dura de 3 a 7 dias. Antes de começar, o app apresenta o tema com teoria e exemplos.',
     ],
   },
   {
-    title: 'Como você avança',
+    title: 'Como você avança nos temas',
     body: [
       'Em blocos de 30 puzzles fáceis e inéditos, você precisa de 90% de acerto e de 80% dos acertos abaixo de 20 s (30 s em puzzles de 2 lances).',
-      'Se atingir isso cedo, avança antes. Se não, ganha dias extras, depois repete o ciclo com puzzles um pouco mais fáceis. Se ainda assim não vier, o tema fica "pendente" e volta mais vezes no treino misto. Ninguém fica preso.',
+      'Se atingir isso cedo, avança antes. Se não, ganha dias extras e depois repete o tema com puzzles um pouco mais fáceis. Se ainda assim não vier, o tema fica "pendente": entra com mais peso no Woodpecker do bloco e no treino misto. Ninguém fica preso.',
       'O seu rating (R) é ajustado a cada puzzle inédito, e cada tema tem o seu próprio rating.',
+    ],
+  },
+  {
+    title: 'O método Woodpecker',
+    body: [
+      'Criado pelos grandes mestres Axel Smith e Hans Tikkanen para construir reconhecimento de padrões subconsciente. Em vez de resolver milhares de exercícios diferentes uma vez, você resolve os mesmos problemas várias vezes.',
+      'Conjunto fixo: sempre os mesmos puzzles, escolhidos dos temas do bloco que você acabou de estudar.',
+      'Ciclos com prazo decrescente: cada volta pelo conjunto deve levar metade do tempo da anterior.',
+      'Velocidade com precisão: a repetição grava o padrão na memória de longo prazo, até a solução aparecer sem cálculo elaborado.',
+      'Pausas: pelo menos um dia de folga entre ciclos, para consolidar.',
+      'Por que é diferente das revisões de erros: a revisão espaçada aumenta os intervalos para você não esquecer. O Woodpecker comprime os intervalos para você reconhecer na hora. Uma coisa não substitui a outra, e o app usa as duas.',
+    ],
+  },
+  {
+    title: 'Os 7 ciclos',
+    body: [
+      'Ciclo 1 · 28 dias · Aprendizagem e cálculo: resolver com calma, calculando todas as linhas.',
+      'Ciclo 2 · 14 dias · Recordação ativa: tentar lembrar; metade parece familiar, metade nova.',
+      'Ciclo 3 · 7 dias · Reconhecimento: os padrões começam a aparecer mais rápido.',
+      'Ciclo 4 · 4 dias · Velocidade: a resposta surge antes de terminar de olhar a posição.',
+      'Ciclo 5 · 3 dias · Automaticidade: a solução fica quase imediata.',
+      'Ciclo 6 · 2 dias · Resistência mental: manter a precisão com volume e pressa.',
+      'Ciclo 7 · 1 dia · Maestria: o conjunto inteiro num dia, ou o mais perto disso.',
+      'Nos primeiros ciclos, o prazo e o tempo de cada volta caem juntos, então o tempo por dia fica parecido. Nos últimos ele sobe, porque nenhum puzzle sai em menos de uns 10 s: o ciclo 7, tudo num dia, é o dia de esforço.',
+    ],
+  },
+  {
+    title: 'Como o app aplica o Woodpecker',
+    body: [
+      'Montagem guiada: você diz quantas horas por semana tem, e o app sugere o tamanho do conjunto pelo seu tempo e mostra quantos puzzles e minutos por dia cada ciclo pede. A referência do método é de 250 a 300 puzzles para quem trabalha e de 500 a 1000 para quem tem mais tempo.',
+      'Dificuldade: os puzzles ficam numa faixa em que se espera de 65% a 85% de acerto no ciclo 1 (para rating baixo, com poucos puzzles fáceis, o conjunto fica menor em vez de mais difícil; se quase não houver nenhum, dá para pular o Woodpecker do bloco). Se o ciclo 1 caminhar para fora dessa faixa, o app avisa: abaixo, o conjunto está difícil demais; acima, fácil demais. O aviso desconta que cada tema começa pelos puzzles mais fáceis.',
+      'Meta do dia: o que falta do ciclo dividido pelos dias que restam no prazo. Passar da meta é permitido. Se o prazo passar, a meta volta ao ritmo normal do ciclo, sem pedir tudo num dia.',
+      'Ordem: no ciclo 1, a do material (tema a tema, com o nome do tema). Depois, embaralhada a cada ciclo e sem o nome do tema, para a resposta vir da posição e não da pista.',
+      'Registro: a aba Woodpecker mostra, ciclo a ciclo, início, término, dias, tempo total, tempo médio por puzzle, acertos, erros e esquecidos (os que você acertou no ciclo anterior e errou neste), para você comparar os ciclos.',
     ],
   },
   {
     title: 'Erro é material de estudo',
     body: [
       'Depois de cada erro, você diz o que aconteceu: Visualização, Padrão desconhecido, Defesa ignorada ou Pressa. A tela de Progresso mostra onde você mais erra.',
-      'Todo puzzle errado volta para revisão em 1, 3, 7 e 21 dias (sistema Leitner). As revisões vêm primeiro em cada sessão.',
-      'No fim de cada bloco há o Woodpecker: 80 puzzles repetidos em ciclos cada vez mais rápidos, para automatizar.',
+      'Nos temas, todo puzzle errado volta para revisão em 1, 3, 7 e 21 dias (sistema Leitner). As revisões vêm primeiro em cada sessão. Por quê: o erro mostra exatamente o que falta, e revê-lo no momento em que estaria sendo esquecido custa pouco e fixa muito.',
+      'No Woodpecker, os erros não vão para a revisão: o próprio conjunto volta no ciclo seguinte.',
     ],
   },
   {
     title: 'A sua rotina',
     body: [
-      'Uma sessão por dia, de 45 a 90 minutos (você escolhe), cerca de 6 dias por semana. O curso completo leva por volta de 5 a 6 meses.',
-      'Cada fase pede uma cota diária (por exemplo, 50 puzzles na Imersão). Só conta 1 dia de fase por dia, para dar tempo de assimilar.',
-      'Em todo puzzle, antes de mover: Xeques · Capturas · Ameaças — os seus e os do adversário.',
+      'Uma sessão por dia, de 45 a 90 minutos (você escolhe), cerca de 6 dias por semana.',
+      'Os 20 temas levam por volta de 5 meses. Cada Woodpecker leva cerca de 2 meses se você cumprir os prazos (59 dias de prazo somados mais as folgas), e são quatro, um por bloco. O programa completo leva perto de um ano; quem passa da meta diária do Woodpecker termina antes.',
+      'Em todo puzzle, antes de mover: Xeques · Capturas · Ameaças, os seus e os do adversário.',
       'O progresso fica no aparelho. Para usar no celular e no PC, ative a sincronização em Config.',
     ],
   },

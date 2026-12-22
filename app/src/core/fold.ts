@@ -2,7 +2,46 @@
 // (themeStarted, phaseDecision) são aplicadas como estão e nunca reavaliadas.
 import { THEMES, themeByKey } from './curriculum';
 import { cutFor, dayOf, eloUpdate } from './rules';
-import type { AppEvent, AttemptPayload, ErrorCategory, Phase, Puzzle, SettingKey, ThemeStarted } from './types';
+import type { AppEvent, AttemptPayload, ErrorCategory, Phase, SettingKey, ThemeStarted, WoodpeckerCreated } from './types';
+import { woodpeckerFinished } from './woodpecker';
+
+/**
+ * Versão do programa. A 2 reestruturou o Woodpecker (7 ciclos de 28 a 1 dia) e recomeçou o
+ * progresso: cada aparelho grava um `programReset` na primeira abertura da versão nova.
+ */
+export const PROGRAM_VERSION = 2;
+
+/**
+ * Eventos que valem: os de cada aparelho a partir do seu `programReset`. Eventos de antes, ou
+ * de aparelhos que ainda não abriram a versão nova, são do programa antigo e ficam de fora
+ * (inclusive quando voltam pela sincronização).
+ */
+export function activeEvents(events: AppEvent[]): AppEvent[] {
+  const start = new Map<string, number>();
+  for (const e of events)
+    if (e.type === 'programReset' && e.payload.version >= PROGRAM_VERSION)
+      start.set(e.deviceId, Math.min(start.get(e.deviceId) ?? Infinity, e.ts));
+  return events.filter((e) => {
+    const t = start.get(e.deviceId);
+    return t !== undefined && e.ts >= t;
+  });
+}
+
+/** O aparelho `me` ainda não gravou o recomeço da versão atual do programa. */
+export const needsReset = (events: AppEvent[], me: string) =>
+  !events.some((e) => e.type === 'programReset' && e.deviceId === me && e.payload.version >= PROGRAM_VERSION);
+
+/** ts do recomeço: depois de todos os eventos locais, mesmo com o relógio atrasado (sem spread: logs grandes). */
+export const resetTs = (events: AppEvent[], now: number) => events.reduce((m, e) => Math.max(m, e.ts + 1), now);
+
+/** Havia uso do programa antigo no aparelho (para explicar o recomeço; instalação nova não avisa). */
+export const hadOldProgress = (events: AppEvent[]) => events.some((e) => e.type !== 'programReset');
+
+/** Eventos de um backup importado que não valem por serem do programa antigo. */
+export function legacyCount(imported: AppEvent[], active: AppEvent[]): number {
+  const keep = new Set(active.map((e) => e.id));
+  return imported.filter((e) => !keep.has(e.id)).length;
+}
 
 export const INTERVALS = [1, 3, 7, 21];
 export const QUOTA = { immersion: 50, deepening: 15, retest: 30, weak: 15, themeError: 15, extra: 20 };
@@ -36,18 +75,18 @@ export interface Progress {
 }
 
 export interface CycleResult {
-  totalMs: number;
+  totalMs: number; // com 30 s por erro (base da meta "metade do anterior")
+  rawMs: number; // tempo de relógio
   correct: number;
-  singleSession: boolean;
-  day: number;
+  missed: string[]; // ids errados no ciclo (para os esquecidos do ciclo seguinte)
+  startDay: number;
+  endDay: number;
 }
 
-export interface Woodpecker {
-  setId: string;
-  block: number;
-  puzzles: Puzzle[];
+export interface Woodpecker extends WoodpeckerCreated {
   cycles: CycleResult[];
-  current: Map<string, { success: boolean; timeMs: number; sessionId: string }>;
+  /** resultados do ciclo em andamento, por puzzle (só a primeira tentativa no ciclo vale) */
+  current: Map<string, { success: boolean; timeMs: number; sessionId: string; day: number }>;
 }
 
 export interface State {
@@ -68,6 +107,7 @@ export interface State {
   done: Record<string, { pending: boolean; deferred?: boolean }>;
   history: Record<string, Attempt[]>; // primeiras tentativas por tema
   woodpecker: Woodpecker | null;
+  woodpeckerDone: Woodpecker[]; // conjuntos encerrados, para o registro
   blocksDone: Set<number>;
   placement: Attempt[];
   lastDayCounted: number;
@@ -98,6 +138,7 @@ export const initialState = (): State => ({
   done: {},
   history: {},
   woodpecker: null,
+  woodpeckerDone: [],
   blocksDone: new Set(),
   placement: [],
   lastDayCounted: -1,
@@ -179,8 +220,9 @@ function applyAttempt(s: State, id: string, ts: number, p: AttemptPayload) {
 
   const w = s.woodpecker;
   if (p.level === 'W' && w && p.setId === w.setId && p.cycle === w.cycles.length + 1) {
-    if (!w.current.has(p.puzzleId))
-      w.current.set(p.puzzleId, { success: solved, timeMs: p.timeMs, sessionId: p.sessionId });
+    // só puzzles do conjunto (um evento malformado não fecha o ciclo antes da hora)
+    if (!w.current.has(p.puzzleId) && w.puzzles.some((x) => x.id === p.puzzleId))
+      w.current.set(p.puzzleId, { success: solved, timeMs: p.timeMs, sessionId: p.sessionId, day });
   }
 
   if (p.slot === 'extra') s.extraByDay.set(day, (s.extraByDay.get(day) ?? 0) + 1);
@@ -206,20 +248,6 @@ function applyAttempt(s: State, id: string, ts: number, p: AttemptPayload) {
     prog.count = resetCount();
     s.lastDayCounted = day;
   }
-}
-
-/** Critério de encerramento do Woodpecker (§3.8). */
-export const WOODPECKER_MAX_CYCLES = 8;
-
-export function woodpeckerFinished(w: Pick<Woodpecker, 'cycles' | 'puzzles'>): boolean {
-  const last = w.cycles.at(-1);
-  if (!last) return false;
-  // [Projeto] válvula de saída: sem ela, acerto < 85% prenderia o currículo no Woodpecker
-  if (w.cycles.length >= WOODPECKER_MAX_CYCLES) return true;
-  const acc = last.correct / w.puzzles.length;
-  if (last.singleSession && acc >= 0.9) return true;
-  const prev = w.cycles.at(-2);
-  return !!prev && (prev.totalMs - last.totalMs) / prev.totalMs < 0.1 && acc >= 0.85;
 }
 
 export function apply(s: State, e: AppEvent): State {
@@ -296,6 +324,8 @@ export function apply(s: State, e: AppEvent): State {
       }
       break;
     }
+    case 'programReset':
+      break; // tratado em activeEvents
     case 'introSeen':
       if (s.introSeen.has(e.payload.key)) break;
       s.introSeen.set(e.payload.key, e.payload.exampleIds);
@@ -303,23 +333,30 @@ export function apply(s: State, e: AppEvent): State {
       e.payload.exampleIds.forEach((id) => s.blocked.add(id));
       break;
     case 'woodpeckerCreated':
-      if (s.woodpecker || s.blocksDone.has(e.payload.block)) break;
+      // um conjunto por vez, do bloco que está esperando; vazio ou no formato antigo (aba aberta com a
+      // versão anterior depois do recomeço) é ignorado
+      if (s.woodpecker || s.blocksDone.has(e.payload.block) || woodpeckerDue(s) !== e.payload.block) break;
+      if (!e.payload.puzzles?.length || typeof e.payload.hoursPerWeek !== 'number' || typeof e.payload.secPerPuzzle !== 'number') break;
       e.payload.puzzles.forEach((p) => s.blocked.add(p.id));
       s.woodpecker = { ...e.payload, cycles: [], current: new Map() };
+      break;
+    case 'woodpeckerSkipped':
+      // só o bloco que está esperando e sem conjunto em andamento
+      if (!s.woodpecker && woodpeckerDue(s) === e.payload.block) s.blocksDone.add(e.payload.block);
       break;
     case 'woodpeckerCycleDone': {
       const w = s.woodpecker;
       const c = e.payload;
-      if (!w || w.setId !== c.setId || c.cycle !== w.cycles.length + 1) break;
+      // formato antigo (aba aberta com a versão anterior depois do recomeço): ignorado
+      if (!w || w.setId !== c.setId || c.cycle !== w.cycles.length + 1 || typeof c.startDay !== 'number') break;
       w.cycles.push({
-        totalMs: c.totalMs,
-        correct: c.correct,
-        singleSession: c.singleSession,
-        day: dayOf(e.ts, c.tzOffset),
+        totalMs: c.totalMs, rawMs: c.rawMs ?? c.totalMs, correct: c.correct, missed: c.missed ?? [],
+        startDay: c.startDay, endDay: c.endDay,
       });
       w.current = new Map();
       if (woodpeckerFinished(w)) {
         s.blocksDone.add(w.block);
+        s.woodpeckerDone.push(w);
         s.woodpecker = null;
       }
       break;
@@ -363,10 +400,16 @@ export function weakestTheme(s: State): string | null {
   return studied.reduce((w, k) => (recentAccuracy(s, k) < recentAccuracy(s, w) ? k : w));
 }
 
-/** Apresentação pendente antes de continuar o treino: tema novo, Woodpecker ou Simulação. */
+/**
+ * Apresentação pendente antes de continuar o treino: tema novo, montagem do Woodpecker ou
+ * Simulação. A do Woodpecker é também onde o conjunto é montado, então aparece sempre que um
+ * bloco terminou e o conjunto ainda não existe.
+ */
 export function pendingIntro(s: State): string | null {
   let key: string | null = null;
-  if (s.woodpecker) key = s.woodpecker.cycles.length === 0 && s.woodpecker.current.size === 0 ? `woodpecker-${s.woodpecker.block}` : null;
+  const block = !s.woodpecker && !s.progress ? woodpeckerDue(s) : null;
+  if (block !== null) return `woodpecker-${block}`;
+  if (s.woodpecker) key = null;
   else if (s.progress) key = s.progress.start.cycle === 1 && s.progress.daysDone === 0 && s.progress.phase === 'immersion' && s.progress.count.quota === 0 ? s.progress.start.theme : null;
   else if (inSimulation(s)) key = 'simulation';
   return key && !s.introSeen.has(key) ? key : null;

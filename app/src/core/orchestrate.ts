@@ -1,23 +1,23 @@
-// Eventos automáticos derivados do estado: decisões de fase, início de tema e Woodpecker.
+// Eventos automáticos derivados do estado: decisões de fase, início de tema e fim de ciclo
+// do Woodpecker. O conjunto Woodpecker não é automático: o usuário o monta (tela guiada).
 import { decide, proposedCut } from './advance';
-import { uuid } from './uuid';
 import { THEMES } from './curriculum';
 import type { State } from './fold';
 import { woodpeckerDue } from './fold';
 import { bandGoal } from './rules';
-import { buildWoodpecker, planThemeStart, type Packs } from './selector';
+import { planThemeStart, type Packs } from './selector';
 import type { EventBody, Manifest, Puzzle } from './types';
+import { resultMs } from './woodpecker';
 
 export type Auto = { kind: 'event'; body: EventBody; copy?: Puzzle[] } | { kind: 'needPack'; theme: string } | null;
-
-const PENALTY_MS = 30_000;
 
 export function nextAuto(s: State, manifest: Manifest, packs: Packs, rng: () => number, tzOffset: number): Auto {
   if (!s.ratingKnown) return null;
 
   const w = s.woodpecker;
-  if (w && w.current.size >= w.puzzles.length) {
+  if (w && w.puzzles.length > 0 && w.current.size >= w.puzzles.length) {
     const results = [...w.current.values()];
+    const days = results.map((r) => r.day);
     return {
       kind: 'event',
       body: {
@@ -25,9 +25,12 @@ export function nextAuto(s: State, manifest: Manifest, packs: Packs, rng: () => 
         payload: {
           setId: w.setId,
           cycle: w.cycles.length + 1,
-          totalMs: results.reduce((t, r) => t + r.timeMs + (r.success ? 0 : PENALTY_MS), 0),
+          totalMs: results.reduce((t, r) => t + resultMs(r), 0),
+          rawMs: results.reduce((t, r) => t + r.timeMs, 0),
           correct: results.filter((r) => r.success).length,
-          singleSession: new Set(results.map((r) => r.sessionId)).size === 1,
+          missed: [...w.current].filter(([, r]) => !r.success).map(([id]) => id),
+          startDay: Math.min(...days),
+          endDay: Math.max(...days),
           tzOffset,
         },
       },
@@ -38,15 +41,11 @@ export function nextAuto(s: State, manifest: Manifest, packs: Packs, rng: () => 
   if (d) return { kind: 'event', body: { type: 'phaseDecision', payload: d } };
   if (s.progress || w) return null;
 
+  // bloco concluído: o currículo espera o usuário montar o conjunto; só carrega os pacotes dele
   const block = woodpeckerDue(s);
   if (block !== null) {
-    const built = buildWoodpecker(s, block, packs, rng);
-    if ('needPack' in built) return { kind: 'needPack', theme: built.needPack };
-    return {
-      kind: 'event',
-      body: { type: 'woodpeckerCreated', payload: { setId: uuid(), block, puzzles: built } },
-      copy: built,
-    };
+    const missing = THEMES.find((t) => t.block === block && !packs[t.key]);
+    return missing ? { kind: 'needPack', theme: missing.key } : null;
   }
 
   // proposta de corte pendente: o próximo tema espera a resposta do usuário

@@ -38,6 +38,15 @@ export async function append(body: EventBody, ts = Date.now()): Promise<AppEvent
   return event;
 }
 
+/** Apaga eventos do log (recomeço do programa: os do programa antigo saem do aparelho). */
+export async function deleteEvents(ids: string[]) {
+  if (!ids.length) return;
+  const tx = (await db()).transaction('events', 'readwrite');
+  await Promise.all([...ids.map((id) => tx.store.delete(id)), tx.done]);
+}
+
+export const clearPuzzles = async () => (await db()).clear('puzzles');
+
 export async function savePuzzles(puzzles: Puzzle[]) {
   const tx = (await db()).transaction('puzzles', 'readwrite');
   await Promise.all([...puzzles.map((p) => tx.store.put(p)), tx.done]);
@@ -57,7 +66,7 @@ export async function exportBackup(): Promise<Backup> {
 
 const EVENT_TYPES = new Set([
   'attempt', 'errorTagged', 'settingSet', 'placementDone', 'woodpeckerCreated',
-  'woodpeckerCycleDone', 'puzzleExcluded', 'themeStarted', 'phaseDecision', 'introSeen',
+  'woodpeckerCycleDone', 'puzzleExcluded', 'themeStarted', 'phaseDecision', 'introSeen', 'programReset', 'woodpeckerSkipped',
 ]);
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);

@@ -2,7 +2,8 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { registerSW } from 'virtual:pwa-register';
 import { store, useStore } from './store';
-import { Progress, Settings, ThemeCard, Today, WoodpeckerView } from './ui/screens';
+import { Progress, Settings, ThemeCard, Today } from './ui/screens';
+import { WoodpeckerView } from './ui/woodpecker';
 import { Train } from './ui/Train';
 import { MethodGuide } from './ui/learn';
 import './styles.css';
@@ -24,7 +25,10 @@ function App() {
   const [guide, setGuide] = useState(() => !localStorage.getItem('aichess.onboarded'));
 
   useEffect(() => {
-    store.init();
+    // depois de um recomeço do programa (versão nova do método), o guia volta a aparecer
+    store.init().then(() => {
+      if (!localStorage.getItem('aichess.onboarded')) setGuide(true);
+    });
   }, []);
 
   // Botão "voltar" do Android: fecha o que estiver por cima (treino, tema, guia) e, numa aba
@@ -135,7 +139,7 @@ function App() {
         ) : tab === 'progress' ? (
           <Progress onTheme={openTheme} />
         ) : tab === 'woodpecker' ? (
-          <WoodpeckerView />
+          <WoodpeckerView onTrain={() => setTraining(true)} />
         ) : (
           <Settings onGuide={() => setGuide(true)} />
         )}
